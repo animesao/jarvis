@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""J.A.R.V.I.S. — точка входа десктоп-приложения.
+
+  python desktop/run.py            # трей + голосовое управление
+  python desktop/run.py --text     # текстовый чат в терминале (без микрофона)
+  python desktop/run.py --lang en  # сразу английский
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import threading
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from brain import get_brain, load_config, save_config  # noqa: E402
+
+
+def text_mode(cfg: dict, lang: str) -> None:
+    """Терминальный диалог: навыки + LLM, без микрофона/динамиков."""
+    from desktop import skills
+    from desktop.stt import normalize  # noqa: F401
+
+    brain = get_brain()
+    print("J.A.R.V.I.S. (текстовый режим). Команды: время, дата, погода, "
+          "открой <сайт>. «выход» — закрыть.\n")
+    history: list[dict] = []
+    while True:
+        try:
+            you = input("Вы: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not you:
+            continue
+        if you.lower() in ("выход", "exit", "quit", "стоп"):
+            print("Джарвис: Всего доброго, сэр.")
+            break
+        answer = skills.try_skill(you, lang)
+        if answer is None:
+            history.append({"role": "user", "content": you})
+            history = history[-12:]
+            try:
+                answer = brain.reply(history, language=lang)
+                history.append({"role": "assistant", "content": answer})
+            except Exception as e:  # noqa: BLE001
+                answer = f"Ошибка ядра: {e}"
+        print(f"Джарвис: {answer}\n")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="J.A.R.V.I.S. — локальный голосовой ассистент")
+    ap.add_argument("--text", action="store_true", help="текстовый чат в терминале")
+    ap.add_argument("--lang", choices=["ru", "en"], help="язык сессии")
+    ap.add_argument("--no-tray", action="store_true",
+                    help="голосовой режим без иконки в трее")
+    args = ap.parse_args()
+
+    cfg = load_config()
+    lang = args.lang or cfg.get("language", "ru")
+    cfg["language"] = lang
+
+    if args.text:
+        text_mode(cfg, lang)
+        return 0
+
+    from desktop.assistant import JarvisAssistant
+
+    def log(msg: str) -> None:
+        print(f"[jarvis] {msg}", flush=True)
+
+    assistant = JarvisAssistant(cfg, log=log)
+
+    # прогрев ядра в фоне, чтобы первая команда не ждала
+    def warm() -> None:
+        try:
+            get_brain().load()
+            log(f"🧠 Ядро готово (бэкенд: {get_brain().backend})")
+        except Exception as e:  # noqa: BLE001
+            log(f"⚠ Ядро не готово: {e}")
+
+    threading.Thread(target=warm, daemon=True).start()
+
+    if args.no_tray:
+        assistant.start()
+        log("Режим без трея. Ctrl+C — выход.")
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            assistant.stop()
+        return 0
+
+    try:
+        from desktop.tray import run_tray
+    except Exception as e:  # noqa: BLE001
+        log(f"⚠ Трей недоступен ({e}). Запустите с --no-tray или --text.")
+        return 1
+
+    assistant.start()  # автозапуск прослушивания при старте
+
+    def on_quit() -> None:
+        save_config(cfg)
+        os._exit(0)
+
+    run_tray(assistant, cfg, on_quit)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,14 @@
+{
+  "backend": "auto",
+  "ollama_url": "http://127.0.0.1:11434",
+  "model": "qwen3:0.6b",
+  "hf_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "language": "ru",
+  "max_new_tokens": 220,
+  "temperature": 0.7,
+  "top_p": 0.9,
+  "repetition_penalty": 1.1,
+  "wake_words": ["джарвис", "джервис", "дарвис", "ярвис", "jarvis"],
+  "stop_words": ["хватит", "хватит", "стоп", "перестань", "замолчи", "замкнись", "отстань", "stop", "enough"],
+  "greeting": "Система онлайн. Слушаю вас, сэр."
+}

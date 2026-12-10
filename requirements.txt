@@ -1,0 +1,14 @@
+# J.A.R.V.I.S. — зависимости десктоп-приложения (голос + трей)
+# Модель LLM идёт отдельно через Ollama: см. README.md
+
+pystray>=0.19          # иконка в трее
+Pillow>=10.0           # отрисовка иконки
+sounddevice>=0.4.6     # микрофон и динамики (PortAudio)
+vosk>=0.3.45           # офлайн-распознавание речи
+piper-tts>=1.9.0       # офлайн-озвучка (Piper)
+numpy>=1.26            # аудио-буферы
+requests>=2.31         # погода и сеть
+
+# --- опционально: резервный бэкенд LLM без Ollama (config.json → backend=transformers)
+# torch>=2.2 ; pip install torch --index-url https://download.pytorch.org/whl/cpu
+# transformers>=4.44

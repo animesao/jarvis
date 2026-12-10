@@ -1,0 +1,20 @@
+# Зависимости и кэши
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Скачанные ассеты (модели, голоса) — восстанавливаются через setup_assets.py
+assets/
+
+# Локальные файлы сессии
+*.part
+*.wav
+.DS_Store
+.idea/
+.vscode/
+
+# Логи
+*.log
