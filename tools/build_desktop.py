@@ -79,6 +79,11 @@ def _build_windows_portaudio() -> tuple[Path, Path]:
             "-DPA_BUILD_STATIC=OFF",
             "-DPA_BUILD_TESTS=OFF",
             "-DPA_BUILD_EXAMPLES=OFF",
+            "-DPA_USE_DS=ON",
+            "-DPA_USE_WMME=ON",
+            "-DPA_USE_WASAPI=ON",
+            # WDMKS needs WDK headers not guaranteed on hosted Windows images.
+            "-DPA_USE_WDMKS=OFF",
         ],
         check=True,
     )
