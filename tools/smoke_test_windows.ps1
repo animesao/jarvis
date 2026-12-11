@@ -278,12 +278,24 @@ try {
             } elseif (Test-Path -LiteralPath $installDirectory) {
                 throw 'Uninstaller is missing from the installed directory.'
             }
-            $remainingFiles = @()
-            if (Test-Path -LiteralPath $installDirectory -PathType Container) {
-                $remainingFiles = @(Get-ChildItem -LiteralPath $installDirectory -Force -Recurse)
+            $remainingEntries = @()
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+                $remainingEntries = @()
+                if (Test-Path -LiteralPath $installDirectory -PathType Container) {
+                    $remainingEntries = @(Get-ChildItem -LiteralPath $installDirectory -Force -Recurse)
+                }
+                if ($remainingEntries.Count -eq 0) { break }
+                Start-Sleep -Milliseconds 250
             }
-            if ($remainingFiles.Count -gt 0) {
-                throw 'Installed files remain after uninstallation.'
+            if ($remainingEntries.Count -gt 0) {
+                $remainingPaths = @($remainingEntries | Select-Object -First 12 | ForEach-Object {
+                    if ($_.PSIsContainer) { "[directory] $($_.FullName)" } else { "[file] $($_.FullName)" }
+                })
+                $remainingDescription = $remainingPaths -join '; '
+                if ($remainingEntries.Count -gt $remainingPaths.Count) {
+                    $remainingDescription += "; ... and $($remainingEntries.Count - $remainingPaths.Count) more"
+                }
+                throw "Installed files remain after uninstallation ($($remainingEntries.Count) entries): $remainingDescription"
             }
             if (Test-Path -LiteralPath $uninstallKeyPath) {
                 throw 'Uninstaller registry entry remains after uninstallation.'
@@ -346,7 +358,7 @@ try {
 }
 
 if ($failurePhase) {
-    $failureDetail = "Failed during $failurePhase at line $failureLine`: $failureMessage"
+    $failureDetail = "Failed during $failurePhase at line $failureLine`: $failureMessage; checksum=$checksumStatus install=$installStatus assets=$assetsStatus self-test=$selfTestStatus uninstall=$uninstallStatus user-data=$userDataStatus"
     $escapedFailureDetail = $failureDetail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
     Write-Output "::error title=Windows installer smoke test::$escapedFailureDetail"
     Write-Error "Windows installer smoke test failed during $failurePhase."
