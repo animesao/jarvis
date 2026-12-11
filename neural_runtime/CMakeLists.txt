@@ -129,8 +129,12 @@ if(JARVIS_BUILD_TESTS)
     set_target_properties(jarvis_transformer_ops_tests PROPERTIES CXX_EXTENSIONS OFF)
     add_test(NAME jarvis_transformer_ops_tests COMMAND jarvis_transformer_ops_tests)
 
+    # These fixture tests call the private JSON parser directly. Link its
+    # implementation into each test instead of relying on shared-library
+    # symbol visibility (the C++ internals are not exported from Windows DLLs).
     add_executable(jarvis_qwen3_transformer_reference_tests
-        tests/unit/qwen3_transformer_reference_tests.cpp)
+        tests/unit/qwen3_transformer_reference_tests.cpp
+        src/model/json_parser.cpp)
     target_link_libraries(jarvis_qwen3_transformer_reference_tests PRIVATE Jarvis::Native)
     target_include_directories(jarvis_qwen3_transformer_reference_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -151,7 +155,8 @@ if(JARVIS_BUILD_TESTS)
         COMMAND jarvis_qwen3_transformer_api_tests)
 
     add_executable(jarvis_qwen3_decoder_layer_tests
-        tests/unit/qwen3_decoder_layer_tests.cpp)
+        tests/unit/qwen3_decoder_layer_tests.cpp
+        src/model/json_parser.cpp)
     target_link_libraries(jarvis_qwen3_decoder_layer_tests PRIVATE Jarvis::Native)
     target_include_directories(jarvis_qwen3_decoder_layer_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -164,7 +169,8 @@ if(JARVIS_BUILD_TESTS)
         COMMAND jarvis_qwen3_decoder_layer_tests)
 
     add_executable(jarvis_qwen3_tokenizer_integration_tests
-        tests/integration/qwen3_tokenizer_integration_tests.cpp)
+        tests/integration/qwen3_tokenizer_integration_tests.cpp
+        src/model/json_parser.cpp)
     target_link_libraries(jarvis_qwen3_tokenizer_integration_tests PRIVATE Jarvis::Native)
     target_include_directories(jarvis_qwen3_tokenizer_integration_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src")
