@@ -1,0 +1,52 @@
+# Model Formats and Loader Status
+
+## Safetensors reader — implemented subset
+
+`include/jarvis/model/safetensors.h` and `src/model/safetensors.cpp` provide a single-file, read-only Safetensors reader. It maps the file rather than copying the entire weights blob and returns lifetime-safe byte spans that keep the mapping alive.
+
+The reader currently:
+
+- Parses the 8-byte little-endian header length and bounded JSON header (16 MiB default maximum; configurable). The parser also caps tensor count at 100,000 by default.
+- Parses tensor names, `dtype`, `shape`, and `data_offsets`; validates optional string-to-string `__metadata__`.
+- Supports `F32` and `BF16`. Other dtypes are rejected explicitly.
+- Checks shape/byte-count overflow, required descriptor fields, exact byte length, file bounds, non-overlapping ranges, no gaps, and no unreferenced trailing data.
+- Rejects duplicate JSON keys, invalid UTF-8/escapes, malformed or over-deep JSON, truncated files, oversized headers, and configured tensor-count overflow.
+- Returns read-only zero-copy `std::span<const std::byte>` slices. A returned tensor view owns the mapping independently from the `SafetensorsFile` reader.
+
+The file format has no built-in tensor checksum. Structural checks are performed, but this reader does not calculate a separate hash. Mapped weight bytes are not yet counted by `MemoryManager` or connected to inference tensors.
+
+## Qwen3 config reader — implemented subset
+
+`Qwen3Config::from_file()` and `Qwen3Config::parse()` read required architecture fields from `config.json`, including `model_type`, `architectures`, hidden/intermediate sizes, layer/head counts, explicit `head_dim`, vocabulary size, RMSNorm epsilon, RoPE theta, maximum positions, activation, embedding tying, and attention bias.
+
+Validation checks the Qwen3 causal-LM architecture, nonzero dimensions, GQA head divisibility, finite positive epsilon/theta, supported `silu` activation, and the initial profile's no-attention-bias constraint. Projection widths are derived from config values (`num_attention_heads * head_dim` and `num_key_value_heads * head_dim`); `hidden_size == num_attention_heads * head_dim` is deliberately **not** assumed. `head_dim` and `attention_bias` are required rather than silently inferred/defaulted.
+
+The config file limit is 16 MiB. Unknown config fields are ignored; tokenizer configuration, special tokens, RoPE scaling/sliding-window variants, full config schema, and checkpoint compatibility are not validated by this parser alone.
+
+## Qwen3 checkpoint metadata validator — implemented subset
+
+`Qwen3Checkpoint::open(directory)` reads `config.json`, then opens either `model.safetensors` or the standard `model.safetensors.index.json` plus its referenced shards. All shard payloads remain read-only mapped; this is a metadata/shape validator, not a conversion into runtime `Tensor` objects or an inference model.
+
+The validator currently:
+
+- Bounds the index file (16 MiB default), shard count (4,096 default), and aggregate tensor count (100,000 default); each shard also uses the Safetensors reader's configured limits.
+- Requires an index `weight_map` to map every tensor exactly to its containing shard. It rejects unlisted or missing tensors, duplicate tensors across shards, missing shards, unsafe/non-filename shard paths, and shard symlinks resolving outside the model directory.
+- Checks optional `metadata.total_size` against the aggregate mapped Safetensors payload size.
+- Requires the current Qwen3 causal-LM weight names and verifies shape dimensions from the parsed config: token embedding, final norm, per-layer input/post-attention norms, Q/K/V/O projections, Q/K norms, gate/up/down MLP projections, and the output head when untied.
+- Allows an omitted `lm_head.weight` when `tie_word_embeddings` is true; if a tied head is explicitly stored, requires matching shape, dtype, and bytes to the embedding weight.
+- Exposes `contains()`, metadata, shard paths, and lifetime-safe tensor byte views for validated weights.
+
+Only `F32` and `BF16` are accepted because the underlying Safetensors reader supports only those dtypes. The validator assumes the standard Qwen3 `Qwen3ForCausalLM` parameter layout and rejects extra tensor names; tokenizer files, model revision identity, RoPE scaling/sliding-window variants, and architecture revisions are not yet validated. No official Qwen3 config or checkpoint is present in the workspace, so tests use small synthetic files and do not establish real-checkpoint compatibility.
+
+## Not yet implemented
+
+- Reading/tokenizer config and validating tokenizer vocab, merges, added/special tokens, and chat template.
+- Loading mapped weights into runtime tensors, managing model memory, or executing a forward pass.
+- Verifying an official Qwen3-0.6B revision or running a real-checkpoint integration test.
+- Safetensors dtypes beyond F32/BF16, weight conversion, and JRM.
+
+The shared parser accepts integer and finite decimal/exponent JSON numbers; Safetensors shape/offset fields and index `metadata.total_size` are required to be unsigned integers, and Safetensors metadata values must be strings. Synthetic valid/corrupt fixtures pass, but no real-model integration test has run.
+
+## Jarvis Model Format (JRM)
+
+JRM is not specified or implemented. Design should begin only after the Safetensors model loader and a real-model baseline work. Before conversion is offered, define a versioned header, architecture/config metadata, tensor table, dtypes/quantization descriptors, checksums, alignment, endian policy, compatibility rules, and corruption tests. Conversion must preserve the source and support a round-trip/verification path. No checkpoint is converted or replaced in this milestone.

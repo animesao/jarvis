@@ -1,139 +1,48 @@
-# 🤖 J.A.R.V.I.S. — локальный голосовой ассистент
+# J.A.R.V.I.S. — локальный голосовой ассистент
 
-Собственный Джарвис: **полностью офлайн** — модель, распознавание речи и озвучка
-работают на вашем компьютере. Скажите **«Джарвис»** — он слушает команду;
-скажите **«хватит»** — он замолкает и возвращается в режим ожидания.
+> **Статус нативного inference: в разработке, не готов к ответам модели.** В этом репозитории добавлен самостоятельный C++20 фундамент (C ABI, scalar tensor storage/kernels), но пока нет загрузчика модели, токенизатора, Transformer, KV cache или генерации. Не выдавайте этот этап за рабочий Native Inference Engine.
+>
+> Существующее Python-приложение пока сохраняет прежний LLM-путь в `brain.py` (Ollama/Transformers). Он не является частью `neural_runtime` и будет удалён при интеграции нативного движка после появления реальной генерации. Приложение не переключено на пустой runtime и не подменяет ответы фиктивными.
 
-## Что внутри
+## Что есть сейчас
 
-| Компонент | Решение | Размер |
-|---|---|---|
-| Мозги (LLM) | **Qwen3-0.6B** через [Ollama](https://ollama.com) (Q4, CPU) | 522 МБ |
-| Распознавание | **Vosk** (офлайн, ru + en) | 88 + 68 МБ |
-| Озвучка | **Piper** (голоса irina RU / lessac EN) | 121 МБ |
-| Трей | **pystray** — иконка-реактор в трее | — |
-| Веб-чат | в стиле J.A.R.V.I.S., RU/EN | — |
+- Голосовой интерфейс: Vosk, wake/stop words, Piper, desktop tray.
+- Web chat и локальные навыки времени/даты/погоды/сайтов.
+- Новый отдельный `neural_runtime/`: C++20 shared library, версия C ABI 1, aligned F32/BF16 tensor storage, views/transpose/reshape, scalar `matmul`, broadcast elementwise ops, `SiLU`, `RMSNorm`, reductions/softmax, Safetensors mmap reader with index/shard metadata validation, basic Qwen3 config and tensor-shape checks, memory accounting и CPU capability detection.
+- Тесты нового native слоя: C++ unit tests и C-only ABI smoke test.
 
-**Навыки без ИИ** (мгновенно, без галлюцинаций): время, дата, день недели,
-погода (wttr.in), «открой ютьюб/гугл/…». Остальное — в LLM.
+Реализация не зависит от готового inference framework. Однако native runtime сейчас **не может загрузить Qwen3 или генерировать текст**. В репозитории также нет модели и официальных tokenizer/model files.
 
-> ### Почему не SmolLM2-135M?
-> Вы прислали [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) —
-> я её прогнал вживую. Это **базовая** pretrained-модель: в чате она не отвечает,
-> а просто продолжает текст («мусор»). Её инструктинг-версия
-> (`SmolLM2-135M-Instruct`) отвечает по-английски, но **русский язык не умеет**
-> вообще (135M параметров слишком мало). После тестов 5 моделей лучшей лёгкой
-> русскоязычной оказалась **Qwen3-0.6B** — связный русский, 522 МБ, ответ ~1-3 с.
-> Хотите вернуть SmolLM2 — одна строка в `config.json` (см. ниже).
+## Сборка native foundation
 
-## Установка (Windows / Linux / macOS)
+Нужны CMake 3.20+, C++20 compiler и C compiler. В проекте нет внешних библиотек для математики или inference.
 
-Нужен Python 3.10+ и ~1.5 ГБ на диске.
+```sh
+cmake -S neural_runtime -B neural_runtime/build -DCMAKE_BUILD_TYPE=Release
+cmake --build neural_runtime/build --parallel
+ctest --test-dir neural_runtime/build --output-on-failure
+```
 
-```bash
-# 1. Ollama — движок инференса (скачать с https://ollama.com и установить)
+Подробности и точные команды: [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md). Сборка/CTest проверены CMake 4.5.1 и GCC/G++ 12.2; отдельно проверена прямая компиляция.
 
-# 2. Модель (522 МБ, один раз)
-ollama pull qwen3:0.6b
+## Python-приложение (legacy integration)
 
-# 3. Зависимости приложения
+Для аудио и tray:
+
+```sh
 pip install -r requirements.txt
-
-# 4. Голосовые ассеты: vosk-модели + голоса piper (~250 МБ, один раз)
 python setup_assets.py
-
-# 5. Запуск!
 python desktop/run.py
 ```
 
-Появится иконка-реактор в трее, прослушивание включится автоматически.
+Также доступны `python desktop/run.py --text`, `python desktop/run.py --no-tray` и `python webapp/server.py`. До Stage K Python LLM provider остаётся прежним и может обращаться к своему legacy backend. Эти команды не означают, что нативный движок уже подключён. При отсутствии legacy-модели не следует считать результат нативной генерацией.
 
-### Пользование
+## Архитектура и статус
 
-1. Скажите **«Джарвис»** (допускаются «джервис», «ярвис», опечатки) — сигнал подтверждения.
-2. Назовите команду: *«который час»*, *«открой youtube»*, *«какая погода»*,
-   *«расскажи шутку»*… Джарвис выполняет навык или отвечает голосом.
-3. Скажите **«хватит»** (или «стоп», «перестань», «замолчи») — снова режим ожидания.
-4. В трее: вкл/выкл прослушивание, язык RU/EN, выход.
+- Stage A — аудит существующего приложения и точек интеграции: [`neural_runtime/docs/REPOSITORY_AUDIT.md`](neural_runtime/docs/REPOSITORY_AUDIT.md).
+- Stage B — начальный C++/CMake/C ABI и resource foundation.
+- Stage C — частичный scalar tensor engine и численные unit tests.
+- Safetensors single/sharded metadata validation, базовый Qwen3 config parser и config-derived проверка обязательных tensor names/shapes реализованы на synthetic fixtures; официальный checkpoint не проверен, а weights не загружаются в inference model. BPE/chat template, Transformer, KV cache, AVX2, streaming, Python bridge и интеграция — **не реализованы**.
+- Runtime status честно возвращает `model_loaded: false`; скорость генерации и потребление памяти модели не измерялись.
 
-### Режимы запуска
-
-```bash
-python desktop/run.py            # трей + голос (основной)
-python desktop/run.py --no-tray  # голос без трея
-python desktop/run.py --text     # текстовый чат в терминале (без микрофона)
-python desktop/run.py --lang en  # сразу английский
-```
-
-### Веб-чат (браузер)
-
-```bash
-python webapp/server.py          # → http://localhost:8000
-```
-
-## Настройки — `config.json`
-
-```jsonc
-{
-  "backend": "auto",              // "auto" | "ollama" | "transformers"
-  "model": "qwen3:0.6b",          // модель Ollama
-  "hf_model": "...",              // запасная модель для backend=transformers
-  "language": "ru",               // стартовый язык (ru/en)
-  "max_new_tokens": 220,          // длина ответа
-  "wake_words":  ["джарвис", ...],// слова-триггеры
-  "stop_words":  ["хватит", ...]  // слова остановки
-}
-```
-
-**Больше ума → больше модель.** Если хватает RAM (от 4 ГБ):
-
-```bash
-ollama pull qwen3:1.7b           # заметно умнее, ~1.4 ГБ
-# и в config.json: "model": "qwen3:1.7b"
-```
-
-**Запасной бэкенд без Ollama** (`"backend": "transformers"`):
-
-```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install transformers
-```
-
-## Структура проекта
-
-```
-jarvis/
-├── brain.py            # ядро: Ollama / transformers — общее для веба и десктопа
-├── config.json         # настройки
-├── setup_assets.py     # скачивание vosk-моделей и голосов piper
-├── requirements.txt
-├── webapp/
-│   ├── server.py       # веб-сервер (навыки + LLM)
-│   └── static/index.html
-├── desktop/
-│   ├── run.py          # точка входа (тей/голос/текст)
-│   ├── assistant.py    # конечный автомат: idle → «Джарвис» → active → «хватит»
-│   ├── stt.py          # Vosk + поиск слова-триггера (с опечатками)
-│   ├── tts.py          # Piper → WAV → динамики
-│   ├── skills.py       # время/дата/погода/открыть сайт
-│   ├── audio_io.py     # микрофон и воспроизведение
-│   └── tray.py         # иконка в трее
-└── assets/             # скачивается setup_assets.py
-    ├── vosk-ru/  vosk-en/  piper-voices/
-```
-
-## Требования к железу
-
-- **Минимум:** 2 ядра CPU, 4 ГБ RAM — всё работает (Qwen3-0.6B: ответ ~1-3 с)
-- **Комфортно:** 4+ ядер, 8 ГБ RAM — можно `qwen3:1.7b`
-- GPU не нужен
-
-## Решение проблем
-
-| Симптом | Лечение |
-|---|---|
-| «Модель не скачана» | `ollama pull qwen3:0.6b` |
-| «Микрофон недоступен» | Проверьте разрешения ОС; запустите `--text` для проверки |
-| Нет голоса (молчит) | `pip install piper-tts`; в `assets/piper-voices/` должны быть `.onnx` |
-| Трей не запустился | Linux: `sudo apt install python3-gi` или запуск с `--no-tray` |
-| Долго думает | Уменьшите `max_new_tokens` в config.json |
+См. [`neural_runtime/README.md`](neural_runtime/README.md) и [`neural_runtime/ARCHITECTURE.md`](neural_runtime/ARCHITECTURE.md) для точного перечня готового и незавершённого.
