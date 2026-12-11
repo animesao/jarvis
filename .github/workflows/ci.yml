@@ -58,8 +58,23 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=ON
 
-      - name: Build native runtime
+      - name: Build native runtime on Linux
+        if: runner.os == 'Linux'
         run: cmake --build build/native --config Release --parallel 2
+
+      - name: Build native runtime on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = cmake --build build/native --config Release --parallel 2 2>&1
+          $exitCode = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host "$_" }
+          if ($exitCode -ne 0) {
+            $details = ($output | Select-Object -Last 20) -join " | "
+            $details = $details.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=Windows native build::$details"
+            exit $exitCode
+          }
 
       - name: Run native tests
         run: ctest --test-dir build/native -C Release --output-on-failure
