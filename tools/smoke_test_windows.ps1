@@ -38,6 +38,8 @@ $uninstallStatus = 'not-run'
 $userDataStatus = 'not-run'
 $phase = 'checksum'
 $failurePhase = $null
+$failureMessage = $null
+$failureLine = 0
 $installAttempted = $false
 $appDataBefore = $env:APPDATA
 $appDataRoot = $null
@@ -251,6 +253,10 @@ try {
     $userDataStatus = 'passed'
 } catch {
     $failurePhase = $phase
+    $failureMessage = ([string]$_.Exception.Message -replace '[\r\n]+', ' ')
+    if ($null -ne $_.InvocationInfo) {
+        $failureLine = $_.InvocationInfo.ScriptLineNumber
+    }
 } finally {
     if ($appDataRoot) {
         $env:APPDATA = $appDataRoot
@@ -285,7 +291,13 @@ try {
             $uninstallStatus = 'passed'
         } catch {
             $uninstallStatus = 'failed'
-            if (-not $failurePhase) { $failurePhase = 'uninstall' }
+            if (-not $failurePhase) {
+                $failurePhase = 'uninstall'
+                $failureMessage = ([string]$_.Exception.Message -replace '[\r\n]+', ' ')
+                if ($null -ne $_.InvocationInfo) {
+                    $failureLine = $_.InvocationInfo.ScriptLineNumber
+                }
+            }
         }
     }
 
@@ -326,10 +338,21 @@ try {
         "- Uninstall, application-file, and registry removal: ``$uninstallStatus``",
         "- User-data and unrelated-data preservation: ``$userDataStatus``"
     )
+    if ($failurePhase) {
+        $failureDetail = "Failure phase: $failurePhase; line: $failureLine; detail: $failureMessage"
+        $summaryLines += "- Failure details: ``$failureDetail``"
+    }
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($summaryLines -join [Environment]::NewLine) -Encoding utf8
 }
 
 if ($failurePhase) {
+    $failureDetail = "Failed during $failurePhase at line $failureLine`: $failureMessage"
+    $escapedFailureDetail = $failureDetail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    Write-Output "::error title=Windows installer smoke test::$escapedFailureDetail"
     Write-Error "Windows installer smoke test failed during $failurePhase."
     exit 1
 }
+
+$successDetail = "Verified $installerName (version $env:VERSION, SHA-256 $installerHash, checksum passed), per-user installation, bundled Vosk/Piper/PortAudio resources, installed self-test with all ten required diagnostic IDs, uninstall and registry removal, and user-data preservation."
+$escapedSuccessDetail = $successDetail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+Write-Output "::notice title=Windows installer smoke test::$escapedSuccessDetail"

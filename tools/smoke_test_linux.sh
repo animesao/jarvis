@@ -112,6 +112,14 @@ write_summary_and_cleanup() {
   fi
   if (( exit_code != 0 )); then
     echo "Linux installer smoke test failed during ${failure_phase}." >&2
+    printf '::error title=Linux installer smoke test::Failed during %s (checksum=%s install=%s assets=%s self-test=%s uninstall=%s user-data=%s PortAudio-cleanup=%s).\n' \
+      "$failure_phase" "$checksum_status" "$install_status" "$assets_status" \
+      "$self_test_status" "$uninstall_status" "$user_data_status" "$portaudio_cleanup_status"
+  else
+    printf '::notice title=Linux installer smoke test::Verified exact artifact %s (version %s, SHA-256 %s, checksum %s); Debian package installation %s; bundled Vosk/Piper assets %s; installed self-test with schema 1 and all ten required diagnostic IDs %s; package/file removal %s; user-data preservation %s; PortAudio cleanup %s.\n' \
+      "$installer_name" "$VERSION" "$installer_hash" "$checksum_status" \
+      "$install_status" "$assets_status" "$self_test_status" \
+      "$uninstall_status" "$user_data_status" "$portaudio_cleanup_status"
   fi
   exit "$exit_code"
 }
