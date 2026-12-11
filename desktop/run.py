@@ -17,11 +17,10 @@ _ROOT = os.path.dirname(_HERE)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from brain import get_brain, load_config, save_config  # noqa: E402
-
 
 def text_mode(cfg: dict, lang: str) -> None:
     """Терминальный диалог: навыки + LLM, без микрофона/динамиков."""
+    from brain import get_brain
     from desktop import skills
     from desktop.stt import normalize  # noqa: F401
 
@@ -51,13 +50,33 @@ def text_mode(cfg: dict, lang: str) -> None:
         print(f"Джарвис: {answer}\n")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="J.A.R.V.I.S. — локальный голосовой ассистент")
     ap.add_argument("--text", action="store_true", help="текстовый чат в терминале")
     ap.add_argument("--lang", choices=["ru", "en"], help="язык сессии")
     ap.add_argument("--no-tray", action="store_true",
                     help="голосовой режим без иконки в трее")
-    args = ap.parse_args()
+    ap.add_argument(
+        "--self-test-json",
+        metavar="ABSOLUTE_PATH",
+        type=os.fspath,
+        help="run safe, hardware-free diagnostics and atomically write JSON to an absolute path",
+    )
+    args = ap.parse_args(argv)
+
+    # This branch must stay before config loading and every assistant/UI/network
+    # startup path. Diagnostics inspect packaged resources only.
+    if args.self_test_json is not None:
+        from desktop.diagnostics import run_self_test
+
+        try:
+            return run_self_test(args.self_test_json)
+        except Exception:  # noqa: BLE001 - keep failures safe and do not start the assistant
+            print("Self-test report could not be written.", file=sys.stderr)
+            return 2
+
+    # Keep even the brain/backend modules out of the diagnostics startup path.
+    from brain import get_brain, load_config, save_config
 
     cfg = load_config()
     lang = args.lang or cfg.get("language", "ru")
