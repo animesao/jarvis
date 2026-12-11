@@ -12,7 +12,7 @@ class PortAudioCMakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             cmake_lists = Path(directory) / "CMakeLists.txt"
             cmake_lists.write_text(
-                "CMAKE_MINIMUM_REQUIRED(VERSION 3.5)\nproject(portaudio)\n",
+                "CMAKE_MINIMUM_REQUIRED(VERSION 2.8)\nproject(portaudio)\n",
                 encoding="utf-8",
             )
 
@@ -27,7 +27,7 @@ class PortAudioCMakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             cmake_lists = Path(directory) / "CMakeLists.txt"
             cmake_lists.write_text(
-                "CMAKE_MINIMUM_REQUIRED(VERSION 2.8)\nproject(portaudio)\n",
+                "CMAKE_MINIMUM_REQUIRED(VERSION 3.5)\nproject(portaudio)\n",
                 encoding="utf-8",
             )
 

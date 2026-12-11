@@ -25,7 +25,7 @@ PORTAUDIO_URL = (
 def _patch_portaudio_cmake_minimum(cmake_lists: Path) -> None:
     """Raise PortAudio's minimum CMake version for current CMake releases."""
     source_cmake = cmake_lists.read_text(encoding="utf-8")
-    legacy_minimum = "CMAKE_MINIMUM_REQUIRED(VERSION 3.5)"
+    legacy_minimum = "CMAKE_MINIMUM_REQUIRED(VERSION 2.8)"
     if legacy_minimum not in source_cmake:
         raise ValueError("Pinned PortAudio CMakeLists.txt changed unexpectedly")
     cmake_lists.write_text(
