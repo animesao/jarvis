@@ -1,0 +1,165 @@
+name: Release installers
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  validate-release:
+    name: Validate release version and notes
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Extract versioned release notes
+        run: python tools/release_notes.py "$GITHUB_REF_NAME" --output release-notes.md
+
+      - name: Share release notes with publisher
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 3
+
+  test-release:
+    name: Release CI checks
+    uses: ./.github/workflows/ci.yml
+
+  build-installers:
+    name: Build · ${{ matrix.os }}
+    needs: [validate-release, test-release]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: installers-windows
+          - os: ubuntu-22.04
+            artifact: installers-linux
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python on Windows
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install Linux build and runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libportaudio2 python3-tk python3-venv
+          python3 -m venv .venv
+
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: choco install innosetup --yes --no-progress
+
+      - name: Install desktop dependencies and PyInstaller on Linux
+        if: runner.os == 'Linux'
+        run: |
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements.txt "pyinstaller==6.22.3"
+
+      - name: Install desktop dependencies and PyInstaller on Windows
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt "pyinstaller==6.22.3"
+
+      - name: Download offline voice assets on Linux
+        if: runner.os == 'Linux'
+        run: .venv/bin/python setup_assets.py
+
+      - name: Download offline voice assets on Windows
+        if: runner.os == 'Windows'
+        run: python setup_assets.py
+
+      - name: Freeze the desktop application on Linux
+        if: runner.os == 'Linux'
+        run: .venv/bin/python tools/build_desktop.py
+
+      - name: Freeze the desktop application on Windows
+        if: runner.os == 'Windows'
+        run: python tools/build_desktop.py
+
+      - name: Build Linux Debian package
+        if: runner.os == 'Linux'
+        run: |
+          version="$(tr -d '\r\n' < VERSION)"
+          .venv/bin/python tools/package_linux_deb.py --version "$version"
+          (cd release && sha256sum "JARVIS-${version}-linux-x64.deb" > "JARVIS-${version}-linux-x64.deb.sha256")
+
+      - name: Build Windows setup executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          New-Item -ItemType Directory -Force release | Out-Null
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
+          & $compiler "/DMyAppVersion=$version" "packaging/windows/JARVIS.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = "release/JARVIS-$version-windows-x64-setup.exe"
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $installer -Leaf)" | Set-Content "$installer.sha256" -Encoding ascii
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 3
+
+  publish-release:
+    name: Publish GitHub release
+    needs: [validate-release, build-installers]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download release notes
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: release-notes
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v8
+        with:
+          name: installers-windows
+          path: release-assets
+
+      - name: Download Linux installer
+        uses: actions/download-artifact@v8
+        with:
+          name: installers-linux
+          path: release-assets
+
+      - name: Create GitHub release and attach installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t files < <(find release-assets -maxdepth 1 -type f -print | sort)
+          if [ "${#files[@]}" -ne 4 ]; then
+            echo "Expected two installers and two SHA-256 files, found ${#files[@]}" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+            --verify-tag \
+            --title "J.A.R.V.I.S. $GITHUB_REF_NAME" \
+            --notes-file release-notes/release-notes.md

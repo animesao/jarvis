@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -34,13 +35,30 @@ SYSTEM_PROMPTS = {
 }
 
 
+def _user_config_path() -> str:
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
+            os.path.expanduser("~"), ".config"
+        )
+    return os.path.join(base, "JARVIS", "config.json")
+
+
 def load_config() -> dict:
-    with open(CONFIG_PATH, encoding="utf-8") as f:
+    path = _user_config_path() if getattr(sys, "frozen", False) else CONFIG_PATH
+    if getattr(sys, "frozen", False) and not os.path.isfile(path):
+        # Read the packaged defaults, but persist future changes in the user's
+        # config directory (the installed application directory may be read-only).
+        path = CONFIG_PATH
+    with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
 def save_config(cfg: dict) -> None:
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+    path = _user_config_path() if getattr(sys, "frozen", False) else CONFIG_PATH
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
 
 

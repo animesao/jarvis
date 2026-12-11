@@ -6,6 +6,8 @@ import wave
 
 import numpy as np
 
+from desktop.platform_audio import prepare_portaudio_search_path
+
 SAMPLE_RATE = 16000
 BLOCK = 3200  # 200 мс
 
@@ -22,6 +24,7 @@ class Mic:
     def start(self) -> None:
         if self._stream is not None:
             return
+        prepare_portaudio_search_path()
         import sounddevice as sd
 
         self._stream = sd.InputStream(
@@ -50,6 +53,7 @@ class Mic:
 
 def play_wav(path: str) -> None:
     """Воспроизведение WAV-файла (синхронно)."""
+    prepare_portaudio_search_path()
     import sounddevice as sd
 
     with _play_lock:
@@ -61,6 +65,7 @@ def play_wav(path: str) -> None:
 
 
 def play_pcm(data: bytes, rate: int = SAMPLE_RATE) -> None:
+    prepare_portaudio_search_path()
     import sounddevice as sd
 
     with _play_lock:
@@ -70,6 +75,7 @@ def play_pcm(data: bytes, rate: int = SAMPLE_RATE) -> None:
 
 def beep(freq: int = 880, ms: int = 140, volume: float = 0.25) -> None:
     """Короткий сигнал (приветствие/подтверждение) — генерится на лету."""
+    prepare_portaudio_search_path()
     import sounddevice as sd
 
     n = int(SAMPLE_RATE * ms / 1000)

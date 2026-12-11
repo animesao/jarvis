@@ -22,6 +22,10 @@ models/
 # Логи
 *.log
 
+# Generated desktop release bundles/installers
+/dist/
+/release/
+
 # Native CMake/compiler artifacts
 build/
 CMakeFiles/

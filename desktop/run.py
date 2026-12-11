@@ -70,9 +70,16 @@ def main() -> int:
     from desktop.assistant import JarvisAssistant
 
     def log(msg: str) -> None:
-        print(f"[jarvis] {msg}", flush=True)
+        # PyInstaller's windowed bundle has no console stream.
+        if sys.stdout is not None:
+            print(f"[jarvis] {msg}", flush=True)
 
     assistant = JarvisAssistant(cfg, log=log)
+
+    # Проверка обновлений работает в фоне и не задерживает запуск ассистента.
+    from desktop.update_checker import start_startup_update_check
+
+    start_startup_update_check(lang, log)
 
     # прогрев ядра в фоне, чтобы первая команда не ждала
     def warm() -> None:
