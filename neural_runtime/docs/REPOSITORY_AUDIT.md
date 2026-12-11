@@ -46,19 +46,20 @@ Audit date: 2026-12-11. Scope: all tracked application files, configuration, dep
 |---|---|---|
 | A | Audit repository and record integration seams/risks | Complete |
 | B | C++20/CMake foundation, resource ownership, C ABI | Initial foundation implemented; model lifecycle is not present |
-| C | Scalar tensor engine and numerical tests | Initial F32/BF16 subset includes views, scalar reference ops, and conditional AVX2/FMA `matmul`/`linear` fast paths with numerical parity tests |
-| D | Safetensors/config loader and Qwen3 validation | Single-file and indexed-shard Safetensors mmap readers, basic Qwen3 config parsing, and config-derived required-tensor name/shape checks implemented with synthetic tests; official real-checkpoint verification remains |
-| E | Qwen3 tokenizer and chat template | Not started |
-| F | Qwen3 Transformer operations | Not started |
-| G | Real scalar CPU inference with a real checkpoint | Not started; no model available in repository |
-| H | AVX2/FMA kernels and comparison | Initial contiguous F32 `matmul`/`linear` dispatch and scalar parity tests implemented; broader kernels and performance comparison remain |
-| I | KV cache, allocator integration, Q8 then Q4 | Not started |
-| J | Streaming, cancellation, full C ABI | Not started |
-| K | Native provider integration; remove legacy inference routes | Not started; deferred to avoid pretending the current foundation can generate |
-| L | Optional custom CUDA kernels | Not started |
-| M | Full tests and reproducible benchmarks | Five native test suites and an optional synthetic matrix-kernel microbenchmark exist; no real-model integration or inference benchmark |
-| N | Final implementation docs | Foundation docs created; final docs/results remain pending |
+| C | Tensor engine and numerical tests | F32/BF16 subset, scalar references, and initial conditional AVX2/FMA `matmul`/`linear` paths have parity tests; broader kernels remain |
+| D | Safetensors/config loader and Qwen3 validation | Single-file and indexed-shard mmap readers, basic config parsing, and config-derived tensor-name/shape checks pass synthetic tests; official checkpoint verification remains |
+| E | Qwen3 checkpoint weight materialization | F32/BF16 weights copy into aligned owned tensors under a shared memory budget; tied output-head alias is tested; real checkpoint not tested |
+| F | Qwen3 tokenizer and chat template | Not started |
+| G | Qwen3 Transformer operations | Not started |
+| H | Real CPU inference with an official checkpoint | Not started; no official model available in the workspace |
+| I | AVX2/FMA kernels and comparison | Initial contiguous F32 `matmul`/`linear` dispatch and scalar parity tests implemented; broader kernels and model-level comparison remain |
+| J | KV cache, allocator integration, Q8 then Q4 | Not started |
+| K | Streaming, cancellation, full C ABI | Not started |
+| L | Native provider integration; remove legacy inference routes | Not started; deferred until the native engine can generate tokens |
+| M | Optional custom CUDA kernels | Not started |
+| N | Full tests and reproducible benchmarks | Five native test suites and an optional synthetic matrix-kernel microbenchmark exist; no real-model integration or inference benchmark |
+| O | Final implementation docs | Foundation and status docs updated; final inference docs/results remain pending |
 
 ## Important sequencing decision
 
-The current Python app still contains its legacy Ollama/Transformers code. It has **not** been switched to the new library in this milestone: doing so would either break chat or produce a fake response because the native library does not load a model or generate tokens yet. Stage K must remove those paths after a real native model pipeline exists, with explicit missing-model errors and no fallback to another inference engine. This is an acknowledged incomplete requirement, not a claim of compliance.
+The current Python app still contains its legacy Ollama/Transformers code. It has **not** been switched to the new library in this milestone: doing so would either break chat or produce a fake response because the native library does not load a model or generate tokens yet. Stage L must remove those paths after a real native model pipeline exists, with explicit missing-model errors and no fallback to another inference engine. This is an acknowledged incomplete requirement, not a claim of compliance.

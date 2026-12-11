@@ -12,6 +12,7 @@ add_library(jarvis_native SHARED
     src/model/json_parser.cpp
     src/model/qwen3_checkpoint.cpp
     src/model/qwen3_config.cpp
+    src/model/qwen3_weights.cpp
     src/model/safetensors.cpp
     src/runtime/runtime.cpp
     src/tensor/ops.cpp

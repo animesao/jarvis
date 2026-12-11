@@ -1,4 +1,5 @@
 #include "jarvis/model/safetensors.h"
+#include "jarvis/memory/memory_manager.h"
 
 #include <atomic>
 #include <bit>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -169,6 +171,51 @@ void test_valid_mapping_and_metadata() {
     CHECK(std::to_integer<unsigned int>(retained.bytes()[1]) == 0x3fU);
 }
 
+void test_materialization_from_little_endian_payload() {
+    std::vector<std::byte> data;
+    append_f32_le(data, 1.0F);
+    append_f32_le(data, -2.5F);
+    data.push_back(static_cast<std::byte>(0xc0U)); // BF16 1.5
+    data.push_back(static_cast<std::byte>(0x3fU));
+    data.push_back(static_cast<std::byte>(0x20U)); // BF16 2.5
+    data.push_back(static_cast<std::byte>(0x40U));
+    const std::string header =
+        R"({"matrix":{"dtype":"F32","shape":[2],"data_offsets":[0,8]},)"
+        R"("scale":{"dtype":"BF16","shape":[2],"data_offsets":[8,12]}})";
+    TemporaryFile fixture = write_fixture(header, data);
+    auto memory = std::make_shared<jarvis::memory::MemoryManager>(20);
+
+    {
+        const auto load_tensor = [&](const std::string& name) {
+            const auto file = jarvis::model::SafetensorsFile::open(fixture.path());
+            return file.tensor(name).to_tensor(memory);
+        };
+        const auto matrix = load_tensor("matrix");
+        const auto scale = load_tensor("scale");
+        CHECK(matrix.type() == jarvis::tensor::DataType::F32);
+        CHECK(matrix.shape() == std::vector<std::size_t>({2}));
+        CHECK(matrix.is_contiguous());
+        CHECK(reinterpret_cast<std::uintptr_t>(matrix.data()) %
+                  jarvis::tensor::kTensorAlignment == 0);
+        CHECK(matrix.get(0) == 1.0F);
+        CHECK(matrix.get(1) == -2.5F);
+        CHECK(scale.type() == jarvis::tensor::DataType::BF16);
+        CHECK(scale.get(0) == 1.5F);
+        CHECK(scale.get(1) == 2.5F);
+        CHECK(memory->used_bytes() == 12);
+    }
+    CHECK(memory->used_bytes() == 0);
+
+    auto limited_memory = std::make_shared<jarvis::memory::MemoryManager>(7);
+    try {
+        const auto file = jarvis::model::SafetensorsFile::open(fixture.path());
+        (void)file.tensor("matrix").to_tensor(limited_memory);
+        CHECK(false);
+    } catch (const std::bad_alloc&) {
+        CHECK(limited_memory->used_bytes() == 0);
+    }
+}
+
 void test_zero_sized_tensor() {
     const std::string header =
         R"({"empty":{"dtype":"F32","shape":[0,4],"data_offsets":[0,0]}})";
@@ -256,6 +303,7 @@ void test_malformed_files() {
 
 int main() {
     test_valid_mapping_and_metadata();
+    test_materialization_from_little_endian_payload();
     test_zero_sized_tensor();
     test_configured_limits();
     test_malformed_files();

@@ -13,6 +13,7 @@ C ABI (include/jarvis/api/c_api.h)
        ├── MemoryManager (budget/accounting)
        ├── Qwen3Checkpoint (config + single/sharded Safetensors metadata validation)
        │    └── Safetensors mmap reader (validated byte views)
+       ├── Qwen3Weights (budgeted F32/BF16 materialization + tied-head alias)
        └── Tensor storage (aligned, reference-counted)
             └── tensor operations
                 ├── rank-2 matmul (scalar + conditional AVX2/FMA)
@@ -23,7 +24,7 @@ C ABI (include/jarvis/api/c_api.h)
                 └── scalar sum
 ```
 
-`Qwen3Checkpoint` is a standalone C++ model-file validator, not yet a runtime-loaded model and not currently reachable through the C ABI. The C ABI is the intended Python boundary. Public C++ tensor/model-file types currently support native unit tests and later implementation; the stable cross-language contract is the C ABI, not the compiler-specific C++ ABI.
+`Qwen3Checkpoint` is a standalone C++ model-file validator, and `Qwen3Weights` can materialize a validated checkpoint into budgeted owning tensors. Neither is a runtime-loaded model or reachable through the C ABI. The C ABI is the intended Python boundary. Public C++ tensor/model-file types currently support native unit tests and later implementation; the stable cross-language contract is the C ABI, not the compiler-specific C++ ABI.
 
 ## Intended inference pipeline (not implemented)
 
@@ -47,8 +48,8 @@ This diagram is a target design, not evidence that these operations exist. The m
 ## Component rules
 
 - `tensor/`: owns shapes, strides, datatypes, views, and low-level scalar/SIMD operations. No tokenizer, file format, or UI concepts.
-- `memory/`: aligned tensor storage and budgets; read-only mmap is currently owned by the Safetensors reader. Pooling and cache accounting remain future work.
-- `model/`: a bounded JSON parser, partial Qwen3 config reader, single-file Safetensors reader, index/shard resolver, and config-derived required-tensor shape validator exist. They expose mapped bytes but do not materialize an executable model.
+- `memory/`: aligned tensor storage and budgets; read-only mmap is currently owned by the Safetensors reader. `Qwen3Weights` materializes budgeted owned copies. Pooling and cache accounting remain future work.
+- `model/`: a bounded JSON parser, partial Qwen3 config reader, single-file Safetensors reader, index/shard resolver, config-derived required-tensor shape validator, and F32/BF16 weight materializer exist. They do not execute an inference model.
 - `tokenizer/`: future tokenizer assets, Unicode/byte-level BPE and official test vectors.
 - `inference/` and `attention/`: future Qwen3-specific execution and KV cache.
 - `backend/cpu/`: scalar reference plus an isolated AVX2/FMA fast path for eligible F32 matrix operations; runtime dispatch and parity tests guard the fast path. GPU remains optional and separate.
@@ -62,5 +63,5 @@ This diagram is a target design, not evidence that these operations exist. The m
 - Tensor operations remain a small subset; the optimized paths are correctness-tested but have not yet been benchmarked.
 - Runtime status is `initialized`, with `model_loaded: false`.
 - Checkpoint validation supports the standard single-file Safetensors layout or index-based shards and the current Qwen3 causal-LM weight names/shapes. Validation tests use synthetic tiny files only; official revision compatibility has not been established.
-- Mapped weights are not counted in `MemoryManager`, copied into runtime tensors, or used by a forward pass. There is no tokenizer, generation API, thread pool, KV cache, streaming, CUDA, or JRM implementation.
+- `Qwen3Weights` copies validated F32/BF16 weights into manager-accounted tensor storage, but no forward pass consumes them. Source mmap bytes are separate from owned tensor accounting. There is no tokenizer, generation API, thread pool, KV cache, streaming, CUDA, or JRM implementation.
 - Model loading and generation APIs are not exposed as fake “not implemented” functions; they will be added when their semantics can be implemented and tested.

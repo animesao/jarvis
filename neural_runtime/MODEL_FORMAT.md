@@ -13,7 +13,7 @@ The reader currently:
 - Rejects duplicate JSON keys, invalid UTF-8/escapes, malformed or over-deep JSON, truncated files, oversized headers, and configured tensor-count overflow.
 - Returns read-only zero-copy `std::span<const std::byte>` slices. A returned tensor view owns the mapping independently from the `SafetensorsFile` reader.
 
-The file format has no built-in tensor checksum. Structural checks are performed, but this reader does not calculate a separate hash. Mapped weight bytes are not yet counted by `MemoryManager` or connected to inference tensors.
+The file format has no built-in tensor checksum. Structural checks are performed, but this reader does not calculate a separate hash. Read-only mmap bytes are not charged to `MemoryManager`; copying a tensor into owned storage does use the manager's budget, but those copies are not connected to inference.
 
 ## Qwen3 config reader — implemented subset
 
@@ -38,10 +38,16 @@ The validator currently:
 
 Only `F32` and `BF16` are accepted because the underlying Safetensors reader supports only those dtypes. The validator assumes the standard Qwen3 `Qwen3ForCausalLM` parameter layout and rejects extra tensor names; tokenizer files, model revision identity, RoPE scaling/sliding-window variants, and architecture revisions are not yet validated. No official Qwen3 config or checkpoint is present in the workspace, so tests use small synthetic files and do not establish real-checkpoint compatibility.
 
+## Owning weight materialization — implemented subset
+
+`SafetensorsTensor::to_tensor()` copies one validated F32/BF16 little-endian payload into a 64-byte-aligned `Tensor`, preserving its dtype and converting byte order on big-endian hosts. `Qwen3Weights::load()` materializes a validated single-file or sharded `Qwen3Checkpoint` into an owning tensor map under one shared `MemoryManager` budget. When embeddings are tied, `lm_head.weight` aliases the embedding storage instead of consuming another allocation. `materialized_bytes()` reports owned tensor bytes, and a failed budget allocation releases any partial materialization during stack unwinding.
+
+This is still only a weight container: it does not perform embeddings, model lifecycle/unload, or a forward pass. Mapped source-file bytes are outside the manager's accounting.
+
 ## Not yet implemented
 
 - Reading/tokenizer config and validating tokenizer vocab, merges, added/special tokens, and chat template.
-- Loading mapped weights into runtime tensors, managing model memory, or executing a forward pass.
+- Executing a forward pass or managing an inference-ready model lifecycle.
 - Verifying an official Qwen3-0.6B revision or running a real-checkpoint integration test.
 - Safetensors dtypes beyond F32/BF16, weight conversion, and JRM.
 

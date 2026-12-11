@@ -2,7 +2,7 @@
 
 C++20 subsystem for a future in-process Qwen3-0.6B CPU inference implementation. It is deliberately separate from the Python voice, desktop, and web layers.
 
-> **Current status (2026-12-11): native foundation, scalar tensor primitives plus conditional AVX2/FMA matrix kernels, Safetensors file/shard parsing, Qwen3 config parsing, and synthetic checkpoint metadata/shape validation.** The code does not load an inference-ready Qwen3 model, tokenize text, run a Transformer, or generate tokens. `model_loaded` is intentionally reported as `false`. Do not describe this milestone as a working LLM runtime.
+> **Current status (2026-12-11): native foundation, scalar tensor primitives plus conditional AVX2/FMA matrix kernels, Safetensors file/shard parsing, Qwen3 config/shape validation, and budgeted F32/BF16 weight materialization.** The code does not load an inference-ready Qwen3 model, tokenize text, run a Transformer, or generate tokens. `model_loaded` is intentionally reported as `false`. Do not describe this milestone as a working LLM runtime.
 
 ## Implemented in this milestone
 
@@ -16,11 +16,12 @@ C++20 subsystem for a future in-process Qwen3-0.6B CPU inference implementation.
 - CPUID detection checks OS YMM-state support before any AVX2/FMA kernel dispatch. AVX-specific flags are limited to one translation unit; the rest of the library stays baseline-compatible.
 - A single-file Safetensors reader with bounded header parsing, F32/BF16 descriptors, range/shape validation, read-only mapping, and lifetime-safe zero-copy byte views.
 - `Qwen3Checkpoint` handles a single `model.safetensors` file or the standard index plus shard set, validates index-to-shard ownership, and checks the current Qwen3 causal-LM tensor names and config-derived shapes. Tied embeddings are checked when both copies are stored.
-- Tests cover scalar/AVX2 matrix-kernel parity, tensor math, Safetensors, Qwen3 config, valid/corrupt single-file and sharded checkpoint metadata, tied embeddings, and the C-only ABI smoke test.
+- `SafetensorsTensor::to_tensor` copies little-endian F32/BF16 data into aligned owned storage. `Qwen3Weights` materializes a validated checkpoint under a shared memory budget and aliases tied `lm_head.weight` to the embedding allocation.
+- Tests cover scalar/AVX2 matrix-kernel parity, tensor math, Safetensors parsing/materialization, Qwen3 config, valid/corrupt single-file and sharded checkpoint metadata, budget cleanup, tied-weight aliasing, and the C-only ABI smoke test.
 
 ## Not implemented yet
 
-Tokenizer/BPE and chat template, runtime tensor materialization/model lifecycle, Transformer blocks, RoPE/GQA/attention, LM head execution, sampling, KV cache, streaming/cancellation, AVX2 kernels for remaining ops, thread pool, quantization, JRM, Python bridge, Jarvis integration, CUDA, and model-level benchmark tooling/results (only a synthetic matrix-kernel microbenchmark exists). No official Qwen3 model/tokenizer files are present; the checkpoint tests are synthetic and do not establish compatibility with a real model revision. See [the repository audit](docs/REPOSITORY_AUDIT.md), [model format status](MODEL_FORMAT.md), and [architecture](ARCHITECTURE.md).
+Tokenizer/BPE and chat template, inference model lifecycle, Transformer blocks, RoPE/GQA/attention, LM head execution, sampling, KV cache, streaming/cancellation, AVX2 kernels for remaining ops, thread pool, quantization, JRM, Python bridge, Jarvis integration, CUDA, and model-level benchmark tooling/results (only a synthetic matrix-kernel microbenchmark exists). No official Qwen3 model/tokenizer files are present; the checkpoint tests are synthetic and do not establish compatibility with a real model revision. See [the repository audit](docs/REPOSITORY_AUDIT.md), [model format status](MODEL_FORMAT.md), and [architecture](ARCHITECTURE.md).
 
 ## Build and tests
 
@@ -55,10 +56,12 @@ The current ABI version is `1`. It exposes only runtime lifecycle/status/error o
 - Stage A — repository audit: complete and recorded.
 - Stage B — native foundation: initial foundation implemented; no inference model lifecycle yet.
 - Stage C — tensor engine: scalar references plus conditional AVX2/FMA `matmul` and `linear` implemented; SIMD for other operators, model-level benchmarks, and broader numerical validation remain.
-- Stage D — Safetensors/config: single-file and indexed shard metadata reader, basic config parser, required Qwen3 tensor-name/shape checks implemented; no official checkpoint has been tested, and weights are not materialized for inference.
-- Stages E–F — tokenizer/chat template and Transformer: not started.
-- Stage G — real-checkpoint CPU inference: not started; no official model files are present.
-- Stage H — AVX2/FMA: initial `matmul`/`linear` paths and scalar parity tests exist; remaining ops and wider validation are pending.
-- Stages I–L — KV cache/quantization, streaming/C ABI growth, app integration, and CUDA: not started.
-- Stage M — five native test suites plus an optional synthetic matrix-kernel microbenchmark exist; real-model integration and inference benchmarking remain.
-- Stage N — foundation/status documentation exists; final implementation docs remain pending.
+- Stage D — Safetensors/config: single-file and indexed shard metadata reader, basic config parser, required Qwen3 tensor-name/shape checks implemented; no official checkpoint has been tested.
+- Stage E — weight materialization: validated F32/BF16 checkpoint tensors copy into aligned owning storage under a shared budget; tied embedding/output-head storage is aliased. Tests use synthetic checkpoints only.
+- Stages F–G — tokenizer/chat template and Transformer: not started.
+- Stage H — real-checkpoint CPU inference: not started; no official model files are present.
+- Stage I — AVX2/FMA: initial `matmul`/`linear` paths and scalar parity tests exist; remaining ops and wider validation are pending.
+- Stages J–L — KV cache/quantization, streaming/C ABI growth, and app integration: not started.
+- Stage M — optional custom CUDA backend: not started.
+- Stage N — five native test suites plus an optional synthetic matrix-kernel microbenchmark exist; real-model integration and inference benchmarking remain.
+- Stage O — foundation/status documentation exists; final implementation docs remain pending.

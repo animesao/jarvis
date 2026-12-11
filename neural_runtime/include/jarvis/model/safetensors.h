@@ -51,6 +51,9 @@ class JARVIS_NATIVE_API SafetensorsTensor final {
 public:
     [[nodiscard]] const SafetensorsTensorInfo& info() const noexcept;
     [[nodiscard]] std::span<const std::byte> bytes() const noexcept;
+    // Copies the little-endian payload into independent, aligned tensor storage.
+    [[nodiscard]] tensor::Tensor to_tensor(
+        std::shared_ptr<memory::MemoryManager> memory = {}) const;
 
 private:
     friend class SafetensorsFile;

@@ -5,6 +5,7 @@
 #include "jarvis/tensor/tensor.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <initializer_list>
@@ -97,6 +98,40 @@ void test_allocation_and_views() {
     CHECK(empty.valid());
     CHECK(empty.element_count() == 0);
     CHECK(empty.data() == nullptr);
+}
+
+void test_little_endian_tensor_import() {
+    using jarvis::tensor::DataType;
+    using jarvis::tensor::Tensor;
+
+    const std::vector<std::byte> f32_bytes{
+        std::byte{0x00}, std::byte{0x00}, std::byte{0x80}, std::byte{0x3f}};
+    const Tensor f32 = Tensor::from_little_endian_bytes({1}, DataType::F32, f32_bytes);
+    CHECK(f32.type() == DataType::F32);
+    CHECK(f32.get(0) == 1.0F);
+
+    const std::vector<std::byte> bf16_bytes{
+        std::byte{0xc0}, std::byte{0x3f}, std::byte{0x20}, std::byte{0x40}};
+    const Tensor bf16 = Tensor::from_little_endian_bytes({2}, DataType::BF16, bf16_bytes);
+    CHECK(bf16.type() == DataType::BF16);
+    CHECK(bf16.get(0) == 1.5F);
+    CHECK(bf16.get(1) == 2.5F);
+
+    check_throws<std::invalid_argument>(
+        [&] { (void)Tensor::from_little_endian_bytes({2}, DataType::F32, f32_bytes); },
+        "little-endian payload length must match tensor shape and dtype");
+    check_throws<std::invalid_argument>(
+        [&] {
+            (void)Tensor::from_little_endian_bytes(
+                {1}, static_cast<DataType>(255), f32_bytes);
+        },
+        "little-endian import rejects unsupported dtypes");
+
+    const Tensor empty = Tensor::from_little_endian_bytes(
+        {0, 4}, DataType::F32, std::span<const std::byte>{});
+    CHECK(empty.valid());
+    CHECK(empty.shape() == std::vector<std::size_t>({0, 4}));
+    CHECK(empty.element_count() == 0);
 }
 
 void test_bf16_and_memory_budget() {
@@ -364,6 +399,7 @@ void test_overflow_and_runtime_status() {
 
 int main() {
     test_allocation_and_views();
+    test_little_endian_tensor_import();
     test_bf16_and_memory_budget();
     test_tensor_ops();
     test_linear_and_matrix_kernel_parity();
