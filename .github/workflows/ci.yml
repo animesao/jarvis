@@ -76,5 +76,20 @@ jobs:
             exit $exitCode
           }
 
-      - name: Run native tests
+      - name: Run native tests on Linux
+        if: runner.os == 'Linux'
         run: ctest --test-dir build/native -C Release --output-on-failure
+
+      - name: Run native tests on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = ctest --test-dir build/native -C Release --output-on-failure 2>&1
+          $exitCode = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host "$_" }
+          if ($exitCode -ne 0) {
+            $details = ($output | Select-Object -Last 20) -join " | "
+            $details = $details.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=Windows native tests::$details"
+            exit $exitCode
+          }
