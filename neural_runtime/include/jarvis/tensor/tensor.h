@@ -41,6 +41,13 @@ public:
         std::span<const float> values,
         std::shared_ptr<memory::MemoryManager> memory = {});
 
+    // Copies a little-endian F32/BF16 payload into aligned owning storage.
+    [[nodiscard]] static Tensor from_little_endian_bytes(
+        std::vector<std::size_t> shape,
+        DataType type,
+        std::span<const std::byte> values,
+        std::shared_ptr<memory::MemoryManager> memory = {});
+
     [[nodiscard]] bool valid() const noexcept;
     [[nodiscard]] DataType type() const;
     [[nodiscard]] const std::vector<std::size_t>& shape() const noexcept;

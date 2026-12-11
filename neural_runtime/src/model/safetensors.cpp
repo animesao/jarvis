@@ -228,6 +228,15 @@ std::span<const std::byte> SafetensorsTensor::bytes() const noexcept {
     return {owner_->data() + absolute_file_offset_, info_.byte_size()};
 }
 
+tensor::Tensor SafetensorsTensor::to_tensor(
+    std::shared_ptr<memory::MemoryManager> memory) const {
+    if (!owner_) {
+        throw SafetensorsError("cannot materialize an empty Safetensors tensor handle");
+    }
+    return tensor::Tensor::from_little_endian_bytes(
+        info_.shape, info_.dtype, bytes(), std::move(memory));
+}
+
 SafetensorsFile::SafetensorsFile(
     std::filesystem::path path,
     std::shared_ptr<const detail::MappedFile> mapping,

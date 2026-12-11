@@ -1,4 +1,6 @@
+#include "jarvis/memory/memory_manager.h"
 #include "jarvis/model/qwen3_checkpoint.h"
+#include "jarvis/model/qwen3_weights.h"
 
 #include <atomic>
 #include <chrono>
@@ -7,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -281,6 +284,17 @@ void test_sharded_checkpoint_and_index_validation() {
     CHECK(checkpoint.total_size_bytes() == total_size);
     CHECK(checkpoint.tensor("model.layers.1.mlp.down_proj.weight").info().shape ==
           std::vector<std::size_t>({4, 6}));
+
+    auto memory = std::make_shared<jarvis::memory::MemoryManager>(total_size);
+    {
+        const auto weights = jarvis::model::Qwen3Weights::load(checkpoint, memory);
+        CHECK(weights.tensor_count() == tensors.size());
+        CHECK(weights.materialized_bytes() == total_size);
+        CHECK(memory->used_bytes() == total_size);
+        CHECK(weights.get("model.layers.1.mlp.down_proj.weight").shape() ==
+              std::vector<std::size_t>({4, 6}));
+    }
+    CHECK(memory->used_bytes() == 0);
 }
 
 void test_tied_embeddings() {
@@ -309,6 +323,93 @@ void test_tied_embeddings() {
         (void)write_safetensors(directory.path() / "model.safetensors", tensors);
         expect_checkpoint_error(directory.path(), "does not exactly match");
     }
+}
+
+void test_materialized_weights_use_budgeted_owned_storage() {
+    TemporaryModelDirectory directory;
+    write_config(directory.path(), false);
+    const auto tensors = make_model_tensors(false, true);
+    const std::size_t expected_bytes = write_safetensors(
+        directory.path() / "model.safetensors", tensors);
+    const auto checkpoint = jarvis::model::Qwen3Checkpoint::open(directory.path());
+    auto memory = std::make_shared<jarvis::memory::MemoryManager>(expected_bytes);
+
+    {
+        const auto weights = jarvis::model::Qwen3Weights::load(checkpoint, memory);
+        CHECK(weights.config().hidden_size == 4);
+        CHECK(weights.tensor_count() == tensors.size());
+        CHECK(weights.materialized_bytes() == expected_bytes);
+        CHECK(memory->used_bytes() == expected_bytes);
+        CHECK(weights.contains("model.embed_tokens.weight"));
+        CHECK(weights.contains("lm_head.weight"));
+        CHECK(weights.get("model.layers.0.self_attn.q_proj.weight").shape() ==
+              std::vector<std::size_t>({4, 4}));
+        CHECK(weights.get("model.layers.0.self_attn.q_proj.weight").type() ==
+              jarvis::tensor::DataType::F32);
+        CHECK(reinterpret_cast<std::uintptr_t>(
+                  weights.get("model.embed_tokens.weight").data()) %
+                  jarvis::tensor::kTensorAlignment == 0);
+        try {
+            (void)weights.get("missing.weight");
+            CHECK(false);
+        } catch (const jarvis::model::Qwen3WeightsError& error) {
+            CHECK(std::string(error.what()).find("do not contain tensor") !=
+                  std::string::npos);
+        }
+    }
+    CHECK(memory->used_bytes() == 0);
+
+    auto constrained_memory = std::make_shared<jarvis::memory::MemoryManager>(
+        expected_bytes - 1);
+    try {
+        (void)jarvis::model::Qwen3Weights::load(checkpoint, constrained_memory);
+        CHECK(false);
+    } catch (const jarvis::model::Qwen3WeightsError& error) {
+        CHECK(std::string(error.what()).find("memory budget") != std::string::npos);
+        CHECK(constrained_memory->used_bytes() == 0);
+    }
+}
+
+void test_tied_weight_materialization_aliases_embedding() {
+    TemporaryModelDirectory directory;
+    write_config(directory.path(), true);
+    const auto tensors = make_model_tensors(true, true, true);
+    const std::size_t checkpoint_bytes = write_safetensors(
+        directory.path() / "model.safetensors", tensors);
+    const auto checkpoint = jarvis::model::Qwen3Checkpoint::open(directory.path());
+    constexpr std::size_t tied_matrix_bytes = 5U * 4U * sizeof(float);
+    const std::size_t unique_bytes = checkpoint_bytes - tied_matrix_bytes;
+    auto memory = std::make_shared<jarvis::memory::MemoryManager>(unique_bytes);
+
+    {
+        const auto weights = jarvis::model::Qwen3Weights::load(checkpoint, memory);
+        const auto& embedding = weights.get("model.embed_tokens.weight");
+        const auto& head = weights.get("lm_head.weight");
+        CHECK(weights.tensor_count() == tensors.size());
+        CHECK(weights.materialized_bytes() == unique_bytes);
+        CHECK(memory->used_bytes() == unique_bytes);
+        CHECK(embedding.data() == head.data());
+    }
+    CHECK(memory->used_bytes() == 0);
+
+    TemporaryModelDirectory no_stored_head_directory;
+    write_config(no_stored_head_directory.path(), true);
+    const auto tensors_without_head = make_model_tensors(true, false);
+    const std::size_t bytes_without_head = write_safetensors(
+        no_stored_head_directory.path() / "model.safetensors", tensors_without_head);
+    const auto checkpoint_without_head = jarvis::model::Qwen3Checkpoint::open(
+        no_stored_head_directory.path());
+    auto no_head_memory = std::make_shared<jarvis::memory::MemoryManager>(
+        bytes_without_head);
+    {
+        const auto weights = jarvis::model::Qwen3Weights::load(
+            checkpoint_without_head, no_head_memory);
+        CHECK(weights.tensor_count() == tensors_without_head.size() + 1);
+        CHECK(weights.materialized_bytes() == bytes_without_head);
+        CHECK(weights.get("model.embed_tokens.weight").data() ==
+              weights.get("lm_head.weight").data());
+    }
+    CHECK(no_head_memory->used_bytes() == 0);
 }
 
 void test_required_names_and_shapes() {
@@ -436,6 +537,8 @@ int main() {
     test_single_file_checkpoint();
     test_sharded_checkpoint_and_index_validation();
     test_tied_embeddings();
+    test_materialized_weights_use_budgeted_owned_storage();
+    test_tied_weight_materialization_aliases_embedding();
     test_required_names_and_shapes();
     test_index_failures_and_path_safety();
     test_index_size_limit();

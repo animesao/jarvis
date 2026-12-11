@@ -39,7 +39,7 @@ python webapp/server.py          # браузерный чат, по умолч�
 
 ## Нативный runtime
 
-Реализация не зависит от готового inference framework. Сейчас в `neural_runtime/` есть C++20 shared library, C ABI v1, F32/BF16 tensor storage и views, scalar reference ops, условные AVX2/FMA `matmul`/`linear`, CPU/OS feature detection, Safetensors mmap reader, базовый Qwen3 config parser и проверка метаданных/shape для single- и sharded-checkpoint. Проверки checkpoint используют synthetic fixtures; официальный Qwen3 checkpoint в этой среде не проверен.
+Реализация не зависит от готового inference framework. Сейчас в `neural_runtime/` есть C++20 shared library, C ABI v1, F32/BF16 tensor storage и views, scalar reference ops, условные AVX2/FMA `matmul`/`linear`, CPU/OS feature detection, Safetensors mmap reader, базовый Qwen3 config parser, проверка метаданных/shape для single- и sharded-checkpoint и загрузка валидированных F32/BF16 весов в собственные tensor storage с учётом memory budget. Проверки checkpoint используют synthetic fixtures; официальный Qwen3 checkpoint в этой среде не проверен.
 
 Сборка и тесты требуют CMake 3.20+, C++20 compiler и C compiler:
 
@@ -51,6 +51,6 @@ ctest --test-dir neural_runtime/build --output-on-failure
 
 Подробности — в [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md), а ограничения CPU fast paths — в [`neural_runtime/CPU_BACKEND.md`](neural_runtime/CPU_BACKEND.md). Release, Debug и ASan/UBSan сборки в текущей среде прошли по **5/5 CTest suites** каждая.
 
-Не реализованы tokenizer/BPE и chat template, материализация весов, Transformer forward pass, KV cache, sampling, text generation, streaming, native integration в Python и model-level benchmarks. `model_loaded` остаётся `false`; скорость генерации и память модели не измерялись. См. [`neural_runtime/README.md`](neural_runtime/README.md) и [`neural_runtime/ARCHITECTURE.md`](neural_runtime/ARCHITECTURE.md) для stage status.
+Не реализованы tokenizer/BPE и chat template, Transformer forward pass, KV cache, sampling, text generation, streaming, native integration в Python и model-level benchmarks. `model_loaded` остаётся `false`; скорость генерации и память модели не измерялись. См. [`neural_runtime/README.md`](neural_runtime/README.md) и [`neural_runtime/ARCHITECTURE.md`](neural_runtime/ARCHITECTURE.md) для stage status.
 
 Есть необязательный synthetic microbenchmark только для матричных kernels: `-DJARVIS_BUILD_BENCHMARKS=ON`. Один sandbox run дал около **8.18×** для matmul и **7.85×** для linear относительно scalar reference на выбранных F32 shapes. Это не результат model inference; полный замер и ограничения приведены в [`neural_runtime/BENCHMARKS.md`](neural_runtime/BENCHMARKS.md).

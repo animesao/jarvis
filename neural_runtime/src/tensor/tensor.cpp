@@ -184,6 +184,41 @@ Tensor Tensor::from_f32(std::vector<std::size_t> shape,
     return result;
 }
 
+Tensor Tensor::from_little_endian_bytes(
+    std::vector<std::size_t> shape,
+    const DataType type,
+    const std::span<const std::byte> values,
+    std::shared_ptr<memory::MemoryManager> memory) {
+    const std::size_t count = checked_element_count(shape);
+    const std::size_t item_size = data_type_size(type);
+    if (count > std::numeric_limits<std::size_t>::max() / item_size) {
+        throw std::overflow_error("tensor byte size overflows size_t");
+    }
+    const std::size_t byte_count = count * item_size;
+    if (values.size() != byte_count) {
+        throw std::invalid_argument("byte count does not match tensor shape and data type");
+    }
+
+    Tensor result = allocate(std::move(shape), type, std::move(memory));
+    if (byte_count == 0) {
+        return result;
+    }
+    if constexpr (std::endian::native == std::endian::little) {
+        std::memcpy(result.data(), values.data(), byte_count);
+    } else if constexpr (std::endian::native == std::endian::big) {
+        auto* destination = static_cast<std::byte*>(result.data());
+        for (std::size_t element = 0; element < count; ++element) {
+            for (std::size_t byte = 0; byte < item_size; ++byte) {
+                destination[element * item_size + byte] =
+                    values[element * item_size + item_size - byte - 1];
+            }
+        }
+    } else {
+        throw std::runtime_error("unsupported mixed-endian tensor host");
+    }
+    return result;
+}
+
 bool Tensor::valid() const noexcept {
     return static_cast<bool>(storage_);
 }
