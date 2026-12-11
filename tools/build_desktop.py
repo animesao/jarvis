@@ -22,6 +22,18 @@ PORTAUDIO_URL = (
 )
 
 
+def _patch_portaudio_cmake_minimum(cmake_lists: Path) -> None:
+    """Raise PortAudio's minimum CMake version for current CMake releases."""
+    source_cmake = cmake_lists.read_text(encoding="utf-8")
+    legacy_minimum = "CMAKE_MINIMUM_REQUIRED(VERSION 3.5)"
+    if legacy_minimum not in source_cmake:
+        raise ValueError("Pinned PortAudio CMakeLists.txt changed unexpectedly")
+    cmake_lists.write_text(
+        source_cmake.replace(legacy_minimum, "CMAKE_MINIMUM_REQUIRED(VERSION 3.20)", 1),
+        encoding="utf-8",
+    )
+
+
 def _build_windows_portaudio() -> tuple[Path, Path]:
     """Build a pinned PortAudio DLL for the Windows sounddevice runtime."""
     build_root = ROOT / "build" / "windows-portaudio"
@@ -60,14 +72,7 @@ def _build_windows_portaudio() -> tuple[Path, Path]:
                 raise ValueError("Unexpected path in pinned PortAudio archive")
             archive_file.extract(member, extracted)
     cmake_lists = source / "CMakeLists.txt"
-    source_cmake = cmake_lists.read_text(encoding="utf-8")
-    legacy_minimum = "CMAKE_MINIMUM_REQUIRED(VERSION 2.8)"
-    if legacy_minimum not in source_cmake:
-        raise ValueError("Pinned PortAudio CMakeLists.txt changed unexpectedly")
-    cmake_lists.write_text(
-        source_cmake.replace(legacy_minimum, "CMAKE_MINIMUM_REQUIRED(VERSION 3.20)", 1),
-        encoding="utf-8",
-    )
+    _patch_portaudio_cmake_minimum(cmake_lists)
 
     if shutil.which("cmake") is None:
         raise RuntimeError("CMake is required to build the bundled Windows PortAudio library")
@@ -77,6 +82,8 @@ def _build_windows_portaudio() -> tuple[Path, Path]:
             "-DCMAKE_BUILD_TYPE=Release",
             "-DPA_BUILD_SHARED=ON",
             "-DPA_BUILD_STATIC=OFF",
+            # Keep the name discoverable as portaudio.dll via sounddevice/ctypes.
+            "-DPA_LIBNAME_ADD_SUFFIX=OFF",
             "-DPA_BUILD_TESTS=OFF",
             "-DPA_BUILD_EXAMPLES=OFF",
             "-DPA_USE_DS=ON",
