@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Compile Python modules
+        run: python -m compileall -q agent_tools.py brain.py setup_assets.py desktop webapp tools tests
+
+      - name: Run Python tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build pinned PortAudio DLL for the Windows desktop bundle
+        if: runner.os == 'Windows'
+        run: python tools/build_desktop.py --portaudio-only
+
+      - name: Download and verify pinned Qwen3 tokenizer assets
+        run: python tools/download_qwen3_tokenizer.py
+
+      - name: Configure native runtime
+        run: >-
+          cmake -S neural_runtime -B build/native
+          -DCMAKE_BUILD_TYPE=Release
+          -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=ON
+
+      - name: Build native runtime
+        run: cmake --build build/native --config Release --parallel 2
+
+      - name: Run native tests
+        run: ctest --test-dir build/native -C Release --output-on-failure

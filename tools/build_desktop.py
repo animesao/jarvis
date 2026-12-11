@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Freeze the desktop application and its downloaded voice assets with PyInstaller."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ASSETS = ROOT / "assets"
+PORTAUDIO_COMMIT = "147dd722548358763a8b649b3e4b41dfffbcfbb6"
+PORTAUDIO_SHA256 = "ba87724cbd6e2bb643fdcdafc50b6ba43881734fa5d106a730db75c5dd729a06"
+PORTAUDIO_URL = (
+    "https://codeload.github.com/PortAudio/portaudio/zip/" + PORTAUDIO_COMMIT
+)
+
+
+def _build_windows_portaudio() -> tuple[Path, Path]:
+    """Build a pinned PortAudio DLL for the Windows sounddevice runtime."""
+    build_root = ROOT / "build" / "windows-portaudio"
+    archive = build_root / "portaudio-source.zip"
+    extracted = build_root / "source"
+    source = extracted / f"portaudio-{PORTAUDIO_COMMIT}"
+    cmake_build = build_root / "cmake"
+    build_root.mkdir(parents=True, exist_ok=True)
+
+    if not archive.is_file() or hashlib.sha256(archive.read_bytes()).hexdigest() != PORTAUDIO_SHA256:
+        request = urllib.request.Request(
+            PORTAUDIO_URL,
+            headers={"User-Agent": "JARVIS-Windows-release-builder"},
+        )
+        partial = archive.with_suffix(".zip.part")
+        digest = hashlib.sha256()
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as output:
+                while chunk := response.read(1024 * 1024):
+                    digest.update(chunk)
+                    output.write(chunk)
+            if digest.hexdigest() != PORTAUDIO_SHA256:
+                raise ValueError("Pinned PortAudio source archive SHA-256 mismatch")
+            os.replace(partial, archive)
+        except Exception:
+            partial.unlink(missing_ok=True)
+            raise
+
+    if extracted.exists():
+        shutil.rmtree(extracted)
+    extracted.mkdir(parents=True)
+    with zipfile.ZipFile(archive) as archive_file:
+        root_name = f"portaudio-{PORTAUDIO_COMMIT}/"
+        for member in archive_file.infolist():
+            if not member.filename.startswith(root_name):
+                raise ValueError("Unexpected path in pinned PortAudio archive")
+            archive_file.extract(member, extracted)
+    cmake_lists = source / "CMakeLists.txt"
+    source_cmake = cmake_lists.read_text(encoding="utf-8")
+    legacy_minimum = "CMAKE_MINIMUM_REQUIRED(VERSION 2.8)"
+    if legacy_minimum not in source_cmake:
+        raise ValueError("Pinned PortAudio CMakeLists.txt changed unexpectedly")
+    cmake_lists.write_text(
+        source_cmake.replace(legacy_minimum, "CMAKE_MINIMUM_REQUIRED(VERSION 3.20)", 1),
+        encoding="utf-8",
+    )
+
+    if shutil.which("cmake") is None:
+        raise RuntimeError("CMake is required to build the bundled Windows PortAudio library")
+    subprocess.run(
+        [
+            "cmake", "-S", str(source), "-B", str(cmake_build),
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DPA_BUILD_SHARED=ON",
+            "-DPA_BUILD_STATIC=OFF",
+            "-DPA_BUILD_TESTS=OFF",
+            "-DPA_BUILD_EXAMPLES=OFF",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        ["cmake", "--build", str(cmake_build), "--config", "Release", "--parallel", "2"],
+        check=True,
+    )
+
+    candidates = list(cmake_build.rglob("portaudio.dll"))
+    license_file = source / "LICENSE.txt"
+    if not candidates or not license_file.is_file():
+        raise FileNotFoundError("Windows PortAudio build output or its license is missing")
+    return candidates[0], license_file
+
+
+def _check_assets() -> None:
+    for language, folder in (("Russian", "vosk-ru"), ("English", "vosk-en")):
+        target = ASSETS / folder
+        has_model = target.is_dir() and any(
+            model.is_dir() and model.name.startswith("vosk-model")
+            and (model / "am").is_dir()
+            for model in target.iterdir()
+        )
+        if not has_model:
+            raise FileNotFoundError(
+                f"{language} Vosk assets are missing under {target}; run `python setup_assets.py`."
+            )
+
+    voice_dir = ASSETS / "piper-voices"
+    for name in ("ru_RU-irina-medium", "en_US-lessac-medium"):
+        for suffix in (".onnx", ".onnx.json"):
+            if not (voice_dir / f"{name}{suffix}").is_file():
+                raise FileNotFoundError(
+                    f"Piper voice asset is missing: {voice_dir / f'{name}{suffix}'}; "
+                    "run `python setup_assets.py`."
+                )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--portaudio-only",
+        action="store_true",
+        help="build the checksum-pinned Windows audio DLL without freezing the app",
+    )
+    args = parser.parse_args()
+    if args.portaudio_only:
+        if not sys.platform.startswith("win"):
+            print("The PortAudio DLL build is Windows-only.", file=sys.stderr)
+            return 2
+        try:
+            dll, license_file = _build_windows_portaudio()
+        except (FileNotFoundError, OSError, ValueError, RuntimeError,
+                subprocess.CalledProcessError, zipfile.BadZipFile) as error:
+            print(error, file=sys.stderr)
+            return 2
+        print(f"PortAudio DLL ready: {dll} (license: {license_file})")
+        return 0
+
+    if not (sys.platform.startswith("win") or sys.platform.startswith("linux")):
+        print("Desktop release bundles are built for Windows and Linux only.", file=sys.stderr)
+        return 2
+    if platform.machine().lower() not in {"amd64", "x86_64", "x64"}:
+        print("Desktop release bundles currently require an x86-64 build host.", file=sys.stderr)
+        return 2
+
+    try:
+        _check_assets()
+        import PyInstaller.__main__
+        windows_portaudio = _build_windows_portaudio() if sys.platform.startswith("win") else None
+    except (FileNotFoundError, ImportError, OSError, ValueError, RuntimeError,
+            subprocess.CalledProcessError, zipfile.BadZipFile) as error:
+        print(error, file=sys.stderr)
+        return 2
+
+    separator = os.pathsep
+    args = [
+        str(ROOT / "desktop" / "run.py"),
+        "--name", "JARVIS",
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--windowed",
+        "--distpath", str(ROOT / "dist"),
+        "--workpath", str(ROOT / "build" / "pyinstaller"),
+        "--specpath", str(ROOT / "build" / "pyinstaller-spec"),
+        "--paths", str(ROOT),
+        "--add-data", f"{ROOT / 'config.json'}{separator}.",
+        "--add-data", f"{ROOT / 'VERSION'}{separator}.",
+        "--add-data", f"{ASSETS}{separator}assets",
+        "--collect-data", "piper_tts",
+        "--collect-binaries", "piper_tts",
+        "--collect-all", "onnxruntime",
+        "--collect-all", "vosk",
+        "--hidden-import", "piper_tts.espeakbridge",
+        "--hidden-import", "pystray._win32" if sys.platform.startswith("win")
+        else "pystray._xorg",
+    ]
+    if windows_portaudio is not None:
+        portaudio_dll, portaudio_license = windows_portaudio
+        args.extend([
+            "--add-binary", f"{portaudio_dll}{separator}.",
+            "--add-data", f"{portaudio_license}{separator}third_party_licenses",
+        ])
+    if sys.platform.startswith("linux"):
+        args.extend(["--collect-all", "Xlib"])
+    PyInstaller.__main__.run(args)
+
+    executable = ROOT / "dist" / "JARVIS" / ("JARVIS.exe" if sys.platform.startswith("win") else "JARVIS")
+    if not executable.is_file():
+        print(f"PyInstaller did not produce the expected executable: {executable}", file=sys.stderr)
+        return 1
+    print(f"Desktop bundle ready: {ROOT / 'dist' / 'JARVIS'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
