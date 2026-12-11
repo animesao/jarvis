@@ -79,13 +79,13 @@ void test_unicode_and_byte_encoder() {
     for (std::size_t index = 0; index < decoded.size(); ++index) {
         CHECK(decoded[index] == static_cast<std::uint8_t>(index));
     }
-    std::array<bool, 0x110000> seen{};
+    std::vector<std::uint8_t> seen(0x110000U, 0U);
     for (unsigned int value = 0; value < 256U; ++value) {
         const std::uint32_t code_point = ByteEncoder::code_point_for_byte(
             static_cast<std::uint8_t>(value));
         CHECK(code_point < seen.size());
-        CHECK(!seen[code_point]);
-        seen[code_point] = true;
+        CHECK(seen[code_point] == 0U);
+        seen[code_point] = 1U;
         CHECK(ByteEncoder::byte_for_code_point(code_point) ==
               std::optional<std::uint8_t>(static_cast<std::uint8_t>(value)));
     }
