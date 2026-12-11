@@ -46,17 +46,17 @@ Audit date: 2026-12-11. Scope: all tracked application files, configuration, dep
 |---|---|---|
 | A | Audit repository and record integration seams/risks | Complete |
 | B | C++20/CMake foundation, resource ownership, C ABI | Initial foundation implemented; model lifecycle is not present |
-| C | Scalar tensor engine and numerical tests | Initial subset implemented: F32/BF16 storage, views, matmul, broadcast elementwise ops, SiLU, RMSNorm, axis reductions, softmax |
+| C | Scalar tensor engine and numerical tests | Initial F32/BF16 subset includes views, scalar reference ops, and conditional AVX2/FMA `matmul`/`linear` fast paths with numerical parity tests |
 | D | Safetensors/config loader and Qwen3 validation | Single-file and indexed-shard Safetensors mmap readers, basic Qwen3 config parsing, and config-derived required-tensor name/shape checks implemented with synthetic tests; official real-checkpoint verification remains |
 | E | Qwen3 tokenizer and chat template | Not started |
 | F | Qwen3 Transformer operations | Not started |
 | G | Real scalar CPU inference with a real checkpoint | Not started; no model available in repository |
-| H | AVX2/FMA kernels and comparison | Not started; detection is diagnostic only |
+| H | AVX2/FMA kernels and comparison | Initial contiguous F32 `matmul`/`linear` dispatch and scalar parity tests implemented; broader kernels and performance comparison remain |
 | I | KV cache, allocator integration, Q8 then Q4 | Not started |
 | J | Streaming, cancellation, full C ABI | Not started |
 | K | Native provider integration; remove legacy inference routes | Not started; deferred to avoid pretending the current foundation can generate |
 | L | Optional custom CUDA kernels | Not started |
-| M | Full tests and reproducible benchmarks | Foundation tensor, synthetic-format, and ABI tests exist; no real-model integration or performance benchmark |
+| M | Full tests and reproducible benchmarks | Five native test suites and an optional synthetic matrix-kernel microbenchmark exist; no real-model integration or inference benchmark |
 | N | Final implementation docs | Foundation docs created; final docs/results remain pending |
 
 ## Important sequencing decision

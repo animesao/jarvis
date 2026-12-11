@@ -14,11 +14,12 @@ C ABI (include/jarvis/api/c_api.h)
        ├── Qwen3Checkpoint (config + single/sharded Safetensors metadata validation)
        │    └── Safetensors mmap reader (validated byte views)
        └── Tensor storage (aligned, reference-counted)
-            └── scalar tensor operations
-                ├── rank-2 matmul
-                ├── broadcast add/multiply and scale
-                ├── SiLU and RMSNorm
-                ├── axis reduction and stable softmax
+            └── tensor operations
+                ├── rank-2 matmul (scalar + conditional AVX2/FMA)
+                ├── Qwen-style linear projection (scalar + conditional AVX2/FMA)
+                ├── broadcast add/multiply and scale (scalar)
+                ├── SiLU and RMSNorm (scalar)
+                ├── axis reduction and stable softmax (scalar)
                 └── scalar sum
 ```
 
@@ -50,15 +51,15 @@ This diagram is a target design, not evidence that these operations exist. The m
 - `model/`: a bounded JSON parser, partial Qwen3 config reader, single-file Safetensors reader, index/shard resolver, and config-derived required-tensor shape validator exist. They expose mapped bytes but do not materialize an executable model.
 - `tokenizer/`: future tokenizer assets, Unicode/byte-level BPE and official test vectors.
 - `inference/` and `attention/`: future Qwen3-specific execution and KV cache.
-- `backend/cpu/`: scalar reference first, AVX2 only after numerical parity tests. GPU remains optional and separate.
+- `backend/cpu/`: scalar reference plus an isolated AVX2/FMA fast path for eligible F32 matrix operations; runtime dispatch and parity tests guard the fast path. GPU remains optional and separate.
 - `sampling/` and `streaming/`: token selection, stop handling, callback/cancellation lifecycle.
 - `api/`: C ABI only; every exported entry point catches C++ exceptions.
 - Python: orchestration and UI integration only; not model math.
 
 ## Current status and boundaries
 
-- Active backend is always reported as `scalar`. CPUID flags only indicate hardware capability; they do not select AVX2 kernels.
-- Tensor operations are scalar reference operations and intentionally small in scope.
+- The overall runtime/default backend remains reported as `scalar`; status also reports if the build and CPU can use AVX2/FMA kernels. Eligible contiguous F32 `matmul` and `linear` calls dispatch to those kernels, while other operations and unsupported inputs use scalar code.
+- Tensor operations remain a small subset; the optimized paths are correctness-tested but have not yet been benchmarked.
 - Runtime status is `initialized`, with `model_loaded: false`.
 - Checkpoint validation supports the standard single-file Safetensors layout or index-based shards and the current Qwen3 causal-LM weight names/shapes. Validation tests use synthetic tiny files only; official revision compatibility has not been established.
 - Mapped weights are not counted in `MemoryManager`, copied into runtime tensors, or used by a forward pass. There is no tokenizer, generation API, thread pool, KV cache, streaming, CUDA, or JRM implementation.

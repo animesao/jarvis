@@ -2,9 +2,11 @@ cmake_minimum_required(VERSION 3.20)
 project(JarvisNativeRuntime VERSION 0.1.0 LANGUAGES C CXX)
 
 option(JARVIS_BUILD_TESTS "Build native runtime unit and ABI smoke tests" ON)
+option(JARVIS_BUILD_BENCHMARKS "Build synthetic CPU matrix-kernel benchmark tools" OFF)
 
 add_library(jarvis_native SHARED
     src/api/c_api.cpp
+    src/backend/cpu/avx2_kernels.cpp
     src/backend/cpu/cpu_features.cpp
     src/memory/memory_manager.cpp
     src/model/json_parser.cpp
@@ -25,6 +27,21 @@ target_include_directories(jarvis_native
         $<INSTALL_INTERFACE:include>
 )
 target_compile_definitions(jarvis_native PRIVATE JARVIS_NATIVE_BUILD)
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" JARVIS_SYSTEM_PROCESSOR_LOWER)
+if(JARVIS_SYSTEM_PROCESSOR_LOWER MATCHES "^(x86_64|amd64|x64|x86|i[3-6]86)$")
+    target_compile_definitions(jarvis_native PRIVATE JARVIS_HAVE_AVX2_FMA_KERNELS=1)
+    if(MSVC)
+        set_source_files_properties(src/backend/cpu/avx2_kernels.cpp PROPERTIES
+            COMPILE_DEFINITIONS JARVIS_AVX2_FMA_COMPILED=1
+            COMPILE_OPTIONS /arch:AVX2
+        )
+    else()
+        set_source_files_properties(src/backend/cpu/avx2_kernels.cpp PROPERTIES
+            COMPILE_DEFINITIONS JARVIS_AVX2_FMA_COMPILED=1
+            COMPILE_OPTIONS "-mavx2;-mfma"
+        )
+    endif()
+endif()
 set_target_properties(jarvis_native PROPERTIES
     CXX_EXTENSIONS OFF
     CXX_VISIBILITY_PRESET default
@@ -70,4 +87,11 @@ if(JARVIS_BUILD_TESTS)
     add_executable(jarvis_c_api_smoke tests/unit/c_api_smoke.c)
     target_link_libraries(jarvis_c_api_smoke PRIVATE Jarvis::Native)
     add_test(NAME jarvis_c_api_smoke COMMAND jarvis_c_api_smoke)
+endif()
+
+if(JARVIS_BUILD_BENCHMARKS)
+    add_executable(jarvis_matrix_benchmark benchmarks/matrix_benchmark.cpp)
+    target_link_libraries(jarvis_matrix_benchmark PRIVATE Jarvis::Native)
+    target_compile_features(jarvis_matrix_benchmark PRIVATE cxx_std_20)
+    set_target_properties(jarvis_matrix_benchmark PROPERTIES CXX_EXTENSIONS OFF)
 endif()

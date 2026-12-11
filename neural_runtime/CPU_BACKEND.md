@@ -2,14 +2,16 @@
 
 ## Implemented
 
-- The runtime detects x86 CPUID AVX/FMA/AVX2 flags and checks OSXSAVE/XCR0 YMM state before reporting AVX2/FMA3 availability.
-- The active backend remains `scalar` on every CPU.
-- Tensor reference operations (matmul, broadcast add/multiply, scale, SiLU, RMSNorm, axis reductions, softmax, sum) are ordinary C++ scalar loops and serve as a first numerical baseline.
+- Runtime detection checks x86 CPUID support and OSXSAVE/XCR0 YMM state before enabling an AVX2/FMA fast path. On non-x86 builds and CPUs without AVX2+FMA or OS YMM state, operations remain on the scalar path.
+- The AVX2/FMA translation unit is compiled with per-source ISA flags on x86; the rest of the shared library retains a baseline build, so loading the library does not require AVX2.
+- Contiguous F32 rank-2 `matmul` and row-major Qwen-style `linear(weight[out, in], input[in] or input[rows, in])` dispatch to AVX2/FMA kernels when supported. BF16, strided views, and ineligible dimensions use scalar code.
+- `matmul_reference` and `linear_reference` are explicit scalar oracles. Deterministic tests compare optimized results with those oracles, including non-multiple-of-eight tails.
+- Runtime diagnostics report hardware AVX2/FMA capability separately from whether this build can safely dispatch the optimized kernels.
 
 ## Not implemented
 
-There are no AVX2/FMA kernels, CPU thread pool, thread-count setting, cache blocking, quantized dot products, or inference benchmarks. Hardware capability in status does not mean that the capability is used. The runtime will not report AVX2 as the active backend until kernels are compiled, dispatched safely, and compared against scalar results.
+There are no AVX2 kernels for elementwise ops, softmax, RMSNorm, or BF16; no CPU thread pool, thread-count setting, quantized dot products, or full model inference. The optional synthetic matrix microbenchmark exists, but no model-level throughput benchmark has run. Fast matrix kernels are not evidence of a complete optimized inference runtime.
 
 ## Next CPU work
 
-Add kernel-level tests first; create a scalar matvec/matmul reference; implement a separately compiled AVX2 path with runtime dispatch and scalar fallback; validate numerical tolerances; benchmark the same inputs; then consider persistent thread-pool scheduling. Avoid compiling the whole shared library with an AVX2-only target so unsupported CPUs can still load the scalar fallback.
+Add optimized kernels only alongside scalar parity tests; implement any additional dispatch behind runtime feature checks and keep a scalar fallback. Benchmark identical workloads with warm-ups and repeated measurements before claiming speedups. Avoid compiling the entire shared library with an AVX2-only target so unsupported CPUs can still load the scalar fallback.

@@ -184,6 +184,88 @@ void test_tensor_ops() {
         "RMSNorm epsilon validation");
 }
 
+void test_linear_and_matrix_kernel_parity() {
+    using namespace jarvis::tensor;
+    using namespace jarvis::tensor::ops;
+
+    std::vector<float> lhs_values(5U * 13U);
+    std::vector<float> rhs_values(13U * 19U);
+    for (std::size_t index = 0; index < lhs_values.size(); ++index) {
+        lhs_values[index] = static_cast<float>(static_cast<int>((index * 7U) % 19U) - 9) * 0.03125F;
+    }
+    for (std::size_t index = 0; index < rhs_values.size(); ++index) {
+        rhs_values[index] = static_cast<float>(static_cast<int>((index * 11U) % 23U) - 11) * 0.015625F;
+    }
+    Tensor lhs = Tensor::from_f32({5, 13}, lhs_values);
+    Tensor rhs = Tensor::from_f32({13, 19}, rhs_values);
+    const Tensor accelerated_product = matmul(lhs, rhs);
+    const Tensor scalar_product = matmul_reference(lhs, rhs);
+    CHECK(accelerated_product.shape() == std::vector<std::size_t>({5, 19}));
+    for (std::size_t index = 0; index < scalar_product.element_count(); ++index) {
+        CHECK_NEAR(accelerated_product.get(index), scalar_product.get(index), 2e-6);
+    }
+
+    std::vector<float> weight_values(9U * 17U);
+    std::vector<float> input_values(3U * 17U);
+    for (std::size_t index = 0; index < weight_values.size(); ++index) {
+        weight_values[index] = static_cast<float>(static_cast<int>((index * 5U) % 17U) - 8) * 0.0625F;
+    }
+    for (std::size_t index = 0; index < input_values.size(); ++index) {
+        input_values[index] = static_cast<float>(static_cast<int>((index * 13U) % 29U) - 14) * 0.03125F;
+    }
+    Tensor weight = Tensor::from_f32({9, 17}, weight_values);
+    Tensor input = Tensor::from_f32({3, 17}, input_values);
+    const Tensor accelerated_linear = linear(weight, input);
+    const Tensor scalar_linear = linear_reference(weight, input);
+    CHECK(accelerated_linear.shape() == std::vector<std::size_t>({3, 9}));
+    for (std::size_t index = 0; index < scalar_linear.element_count(); ++index) {
+        CHECK_NEAR(accelerated_linear.get(index), scalar_linear.get(index), 2e-6);
+    }
+
+    Tensor single_input = Tensor::from_f32(
+        {17}, std::span<const float>(input_values.data(), 17));
+    const Tensor single_output = linear(weight, single_input);
+    CHECK(single_output.shape() == std::vector<std::size_t>({9}));
+    for (std::size_t index = 0; index < 9; ++index) {
+        CHECK_NEAR(single_output.get(index), scalar_linear.get(index), 2e-6);
+    }
+
+    Tensor bf16_weight = Tensor::allocate({2, 9}, DataType::BF16);
+    Tensor bf16_input = Tensor::allocate({9}, DataType::BF16);
+    for (std::size_t index = 0; index < bf16_weight.element_count(); ++index) {
+        bf16_weight.set(index, static_cast<float>(static_cast<int>(index) - 5) * 0.125F);
+    }
+    for (std::size_t index = 0; index < bf16_input.element_count(); ++index) {
+        bf16_input.set(index, static_cast<float>(static_cast<int>(index) - 4) * 0.25F);
+    }
+    const Tensor bf16_result = linear(bf16_weight, bf16_input);
+    const Tensor bf16_reference = linear_reference(bf16_weight, bf16_input);
+    for (std::size_t index = 0; index < 2; ++index) {
+        CHECK_NEAR(bf16_result.get(index), bf16_reference.get(index), 0.0);
+    }
+
+    Tensor transposed_weight = Tensor::from_f32({17, 9}, weight_values).transpose(0, 1);
+    const Tensor strided_linear = linear(transposed_weight, single_input);
+    const Tensor strided_reference = linear_reference(transposed_weight, single_input);
+    for (std::size_t index = 0; index < 9; ++index) {
+        CHECK_NEAR(strided_linear.get(index), strided_reference.get(index), 0.0);
+    }
+
+    check_throws<std::invalid_argument>(
+        [&] { (void)linear(weight, make_tensor({16}, {1, 2, 3, 4, 5, 6, 7, 8,
+                                                      9, 10, 11, 12, 13, 14, 15, 16})); },
+        "linear input dimension mismatch");
+    Tensor rank_three_input = Tensor::allocate({1, 1, 17});
+    check_throws<std::invalid_argument>(
+        [&] { (void)linear(weight, rank_three_input); },
+        "linear input rank validation");
+
+    const auto cpu = jarvis::backend::cpu::detect_cpu_features();
+    if (jarvis::backend::cpu::avx2_fma_kernels_available()) {
+        CHECK(cpu.os_avx_state && cpu.avx2 && cpu.fma3);
+    }
+}
+
 void test_broadcast_reduction_and_softmax() {
     using namespace jarvis::tensor;
     using namespace jarvis::tensor::ops;
@@ -272,6 +354,9 @@ void test_overflow_and_runtime_status() {
     CHECK(status.find("\"state\":\"initialized\"") != std::string::npos);
     CHECK(status.find("\"model_loaded\":false") != std::string::npos);
     CHECK(status.find("\"memory_limit_bytes\":4096") != std::string::npos);
+    const std::string kernel_status = std::string("\"avx2_fma_kernels_available\":") +
+        (jarvis::backend::cpu::avx2_fma_kernels_available() ? "true" : "false");
+    CHECK(status.find(kernel_status) != std::string::npos);
     (void)jarvis::backend::cpu::detect_cpu_features();
 }
 
@@ -281,12 +366,17 @@ int main() {
     test_allocation_and_views();
     test_bf16_and_memory_budget();
     test_tensor_ops();
+    test_linear_and_matrix_kernel_parity();
     test_broadcast_reduction_and_softmax();
     test_overflow_and_runtime_status();
     if (failures != 0) {
         std::cerr << failures << " native test(s) failed\n";
         return 1;
     }
-    std::cout << "All native runtime tests passed.\n";
+    std::cout << "All native runtime tests passed.\n"
+              << "AVX2/FMA kernels "
+              << (jarvis::backend::cpu::avx2_fma_kernels_available()
+                      ? "available for eligible F32 inputs.\n"
+                      : "unavailable; scalar fallback remains active.\n");
     return 0;
 }
