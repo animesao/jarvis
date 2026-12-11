@@ -78,4 +78,13 @@ CpuFeatures detect_cpu_features() noexcept {
     return result;
 }
 
+bool avx2_fma_kernels_available() noexcept {
+#if defined(JARVIS_HAVE_AVX2_FMA_KERNELS)
+    static const CpuFeatures features = detect_cpu_features();
+    return features.os_avx_state && features.avx2 && features.fma3;
+#else
+    return false;
+#endif
+}
+
 }  // namespace jarvis::backend::cpu

@@ -21,7 +21,8 @@ const backend::cpu::CpuFeatures& Runtime::cpu_features() const noexcept {
 }
 
 const char* Runtime::active_backend() const noexcept {
-    // AVX2 is detected for diagnostics, but its kernels are not implemented yet.
+    // The scalar path remains the general fallback; selected F32 matrix
+    // operations dispatch separately and are reported in status_json().
     return "scalar";
 }
 
@@ -42,6 +43,8 @@ std::string Runtime::status_json() const {
            << ",\"model_loaded\":false"
            << ",\"avx2_available\":" << (cpu_features_.avx2 ? "true" : "false")
            << ",\"fma3_available\":" << (cpu_features_.fma3 ? "true" : "false")
+           << ",\"avx2_fma_kernels_available\":"
+           << (backend::cpu::avx2_fma_kernels_available() ? "true" : "false")
            << ",\"memory_used_bytes\":" << memory_manager_->used_bytes()
            << ",\"memory_limit_bytes\":" << memory_manager_->limit_bytes()
            << '}';

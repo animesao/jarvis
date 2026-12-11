@@ -129,7 +129,7 @@
     <input id="inp" type="text" placeholder="Обратитесь к Джарвису…" autocomplete="off">
     <button class="send" id="send">ОТПРАВИТЬ</button>
   </div>
-  <div class="hint">ENTER — отправить · модель работает локально, ничего не уходит в интернет</div>
+  <div class="hint" id="hint">ENTER — отправить · поиск, чтение страниц и погода используют интернет</div>
 </footer>
 
 <script>
@@ -201,6 +201,9 @@ function setLang(l){
   document.getElementById('btn-ru').classList.toggle('on', l === 'ru');
   document.getElementById('btn-en').classList.toggle('on', l === 'en');
   inp.placeholder = l === 'ru' ? 'Обратитесь к Джарвису…' : 'Address J.A.R.V.I.S.…';
+  document.getElementById('hint').textContent = l === 'ru'
+    ? 'ENTER — отправить · поиск, чтение страниц и погода используют интернет'
+    : 'ENTER — send · web search, page reading, and weather use the internet';
 }
 document.getElementById('btn-ru').onclick = () => setLang('ru');
 document.getElementById('btn-en').onclick = () => setLang('en');

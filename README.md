@@ -1,21 +1,47 @@
 # J.A.R.V.I.S. — локальный голосовой ассистент
 
-> **Статус нативного inference: в разработке, не готов к ответам модели.** В этом репозитории добавлен самостоятельный C++20 фундамент (C ABI, scalar tensor storage/kernels), но пока нет загрузчика модели, токенизатора, Transformer, KV cache или генерации. Не выдавайте этот этап за рабочий Native Inference Engine.
+> **Нативный inference пока не готов к ответам модели.** `neural_runtime/` — отдельный C++20 фундамент с C ABI, tensor storage/kernels и начальными AVX2/FMA fast paths для матричных операций. Он пока не загружает исполняемую модель, не токенизирует текст и не генерирует ответы.
 >
-> Существующее Python-приложение пока сохраняет прежний LLM-путь в `brain.py` (Ollama/Transformers). Он не является частью `neural_runtime` и будет удалён при интеграции нативного движка после появления реальной генерации. Приложение не переключено на пустой runtime и не подменяет ответы фиктивными.
+> Существующее Python-приложение продолжает использовать прежний LLM-путь из `brain.py` (Ollama или Transformers). Он не подключён к `neural_runtime`; отсутствие legacy-модели не означает, что inference уже реализован нативно.
 
-## Что есть сейчас
+## Python-приложение
 
-- Голосовой интерфейс: Vosk, wake/stop words, Piper, desktop tray.
-- Web chat и локальные навыки времени/даты/погоды/сайтов.
-- Новый отдельный `neural_runtime/`: C++20 shared library, версия C ABI 1, aligned F32/BF16 tensor storage, views/transpose/reshape, scalar `matmul`, broadcast elementwise ops, `SiLU`, `RMSNorm`, reductions/softmax, Safetensors mmap reader with index/shard metadata validation, basic Qwen3 config and tensor-shape checks, memory accounting и CPU capability detection.
-- Тесты нового native слоя: C++ unit tests и C-only ABI smoke test.
+Нужны Python 3.10+ и зависимости из `requirements.txt`. Для рекомендуемого LLM-бэкенда установите [Ollama](https://ollama.com) и модель:
 
-Реализация не зависит от готового inference framework. Однако native runtime сейчас **не может загрузить Qwen3 или генерировать текст**. В репозитории также нет модели и официальных tokenizer/model files.
+```sh
+ollama pull qwen3:0.6b
+pip install -r requirements.txt
+python setup_assets.py
+python desktop/run.py
+```
 
-## Сборка native foundation
+`setup_assets.py` скачивает голосовые ассеты Vosk и Piper. Доступны и другие режимы:
 
-Нужны CMake 3.20+, C++20 compiler и C compiler. В проекте нет внешних библиотек для математики или inference.
+```sh
+python desktop/run.py --no-tray  # голос без системного трея
+python desktop/run.py --text     # текстовый чат в терминале
+python desktop/run.py --lang en  # английский интерфейс
+python webapp/server.py          # браузерный чат, по умолчанию порт 8000
+```
+
+В голосовом режиме скажите «Джарвис», затем команду; «хватит» возвращает ассистента в ожидание. Время и дата обрабатываются локально; прогноз погоды запрашивается у `wttr.in`. Автоматическое открытие сайтов ограничено заранее перечисленными алиасами в `desktop/skills.py`.
+
+### Веб-поиск и чтение страниц
+
+- `Поищи в интернете <запрос>` / `search the web for <query>` — до трёх заголовков, сниппетов и ссылок.
+- `Прочитай страницу <HTTPS URL>` / `read <HTTPS URL>` — извлечённый текст страницы (до 1 200 символов в ответе) и исходная ссылка; это не AI-пересказ.
+- Эти команды отправляют поисковый запрос в DuckDuckGo и обращаются к указанным публичным HTTPS-страницам — веб-функции не работают офлайн. Fetch отклоняет локальные/непубличные адреса, небезопасные схемы и перенаправления.
+- Зарегистрированы только read-only `web_search` и `web_fetch`: запуск команд, запись файлов и другие side effects не добавлены. Web chat показывает, когда команда обращается к интернету.
+
+### Настройки LLM
+
+`config.json` задаёт `backend` (`auto`, `ollama` или `transformers`), `model`, `hf_model`, `language` и параметры генерации. При `auto` приложение предпочитает доступную локальную Ollama-модель; при её отсутствии выбирает Transformers. Transformers может скачать заданную модель при первом запуске, если её нет в кэше. Это legacy-путь и не часть нативного runtime.
+
+## Нативный runtime
+
+Реализация не зависит от готового inference framework. Сейчас в `neural_runtime/` есть C++20 shared library, C ABI v1, F32/BF16 tensor storage и views, scalar reference ops, условные AVX2/FMA `matmul`/`linear`, CPU/OS feature detection, Safetensors mmap reader, базовый Qwen3 config parser и проверка метаданных/shape для single- и sharded-checkpoint. Проверки checkpoint используют synthetic fixtures; официальный Qwen3 checkpoint в этой среде не проверен.
+
+Сборка и тесты требуют CMake 3.20+, C++20 compiler и C compiler:
 
 ```sh
 cmake -S neural_runtime -B neural_runtime/build -DCMAKE_BUILD_TYPE=Release
@@ -23,26 +49,8 @@ cmake --build neural_runtime/build --parallel
 ctest --test-dir neural_runtime/build --output-on-failure
 ```
 
-Подробности и точные команды: [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md). Сборка/CTest проверены CMake 4.5.1 и GCC/G++ 12.2; отдельно проверена прямая компиляция.
+Подробности — в [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md), а ограничения CPU fast paths — в [`neural_runtime/CPU_BACKEND.md`](neural_runtime/CPU_BACKEND.md). Release, Debug и ASan/UBSan сборки в текущей среде прошли по **5/5 CTest suites** каждая.
 
-## Python-приложение (legacy integration)
+Не реализованы tokenizer/BPE и chat template, материализация весов, Transformer forward pass, KV cache, sampling, text generation, streaming, native integration в Python и model-level benchmarks. `model_loaded` остаётся `false`; скорость генерации и память модели не измерялись. См. [`neural_runtime/README.md`](neural_runtime/README.md) и [`neural_runtime/ARCHITECTURE.md`](neural_runtime/ARCHITECTURE.md) для stage status.
 
-Для аудио и tray:
-
-```sh
-pip install -r requirements.txt
-python setup_assets.py
-python desktop/run.py
-```
-
-Также доступны `python desktop/run.py --text`, `python desktop/run.py --no-tray` и `python webapp/server.py`. До Stage K Python LLM provider остаётся прежним и может обращаться к своему legacy backend. Эти команды не означают, что нативный движок уже подключён. При отсутствии legacy-модели не следует считать результат нативной генерацией.
-
-## Архитектура и статус
-
-- Stage A — аудит существующего приложения и точек интеграции: [`neural_runtime/docs/REPOSITORY_AUDIT.md`](neural_runtime/docs/REPOSITORY_AUDIT.md).
-- Stage B — начальный C++/CMake/C ABI и resource foundation.
-- Stage C — частичный scalar tensor engine и численные unit tests.
-- Safetensors single/sharded metadata validation, базовый Qwen3 config parser и config-derived проверка обязательных tensor names/shapes реализованы на synthetic fixtures; официальный checkpoint не проверен, а weights не загружаются в inference model. BPE/chat template, Transformer, KV cache, AVX2, streaming, Python bridge и интеграция — **не реализованы**.
-- Runtime status честно возвращает `model_loaded: false`; скорость генерации и потребление памяти модели не измерялись.
-
-См. [`neural_runtime/README.md`](neural_runtime/README.md) и [`neural_runtime/ARCHITECTURE.md`](neural_runtime/ARCHITECTURE.md) для точного перечня готового и незавершённого.
+Есть необязательный synthetic microbenchmark только для матричных kernels: `-DJARVIS_BUILD_BENCHMARKS=ON`. Один sandbox run дал около **8.18×** для matmul и **7.85×** для linear относительно scalar reference на выбранных F32 shapes. Это не результат model inference; полный замер и ограничения приведены в [`neural_runtime/BENCHMARKS.md`](neural_runtime/BENCHMARKS.md).

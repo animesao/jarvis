@@ -15,4 +15,8 @@ struct CpuFeatures final {
 // non-x86 systems and never executes AVX instructions.
 [[nodiscard]] JARVIS_NATIVE_API CpuFeatures detect_cpu_features() noexcept;
 
+// True only when this build contains the AVX2/FMA kernels and the current CPU
+// and OS can execute them safely. Other operations remain on the scalar path.
+[[nodiscard]] JARVIS_NATIVE_API bool avx2_fma_kernels_available() noexcept;
+
 }  // namespace jarvis::backend::cpu

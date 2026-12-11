@@ -1,5 +1,8 @@
 #include "jarvis/tensor/ops.h"
 
+#include "jarvis/backend/cpu/cpu_features.h"
+#include "../backend/cpu/matmul_internal.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -123,9 +126,55 @@ Tensor matmul(const Tensor& lhs, const Tensor& rhs) {
     const std::size_t rows = lhs.shape()[0];
     const std::size_t inner = lhs.shape()[1];
     const std::size_t columns = rhs.shape()[1];
+    if (lhs.type() == DataType::F32 && rhs.type() == DataType::F32 &&
+        lhs.is_contiguous() && rhs.is_contiguous() && rows != 0 && inner != 0 &&
+        columns >= 8 && backend::cpu::avx2_fma_kernels_available()) {
+        Tensor result = Tensor::allocate({rows, columns}, DataType::F32,
+                                         output_memory(lhs, &rhs));
+        backend::cpu::detail::matmul_avx2_fma(
+            static_cast<const float*>(lhs.data()),
+            static_cast<const float*>(rhs.data()),
+            static_cast<float*>(result.data()), rows, inner, columns);
+        return result;
+    }
+    return matmul_reference(lhs, rhs);
+}
+
+Tensor matmul_reference(const Tensor& lhs, const Tensor& rhs) {
+    require_valid(lhs, "left-hand");
+    require_valid(rhs, "right-hand");
+    if (lhs.rank() != 2 || rhs.rank() != 2) {
+        throw std::invalid_argument("matmul currently requires rank-2 tensors");
+    }
+    if (lhs.shape()[1] != rhs.shape()[0]) {
+        throw std::invalid_argument("matmul inner dimensions do not match");
+    }
+
+    const std::size_t rows = lhs.shape()[0];
+    const std::size_t inner = lhs.shape()[1];
+    const std::size_t columns = rhs.shape()[1];
     Tensor result = Tensor::allocate({rows, columns}, DataType::F32,
                                      output_memory(lhs, &rhs));
-
+    if (lhs.type() == DataType::F32 && rhs.type() == DataType::F32 &&
+        lhs.is_contiguous() && rhs.is_contiguous()) {
+        if (rows == 0 || columns == 0 || inner == 0) {
+            return result;
+        }
+        const auto* lhs_data = static_cast<const float*>(lhs.data());
+        const auto* rhs_data = static_cast<const float*>(rhs.data());
+        auto* result_data = static_cast<float*>(result.data());
+        for (std::size_t row = 0; row < rows; ++row) {
+            for (std::size_t column = 0; column < columns; ++column) {
+                float accumulator = 0.0F;
+                for (std::size_t index = 0; index < inner; ++index) {
+                    accumulator += lhs_data[row * inner + index] *
+                                   rhs_data[index * columns + column];
+                }
+                result_data[row * columns + column] = accumulator;
+            }
+        }
+        return result;
+    }
     for (std::size_t row = 0; row < rows; ++row) {
         for (std::size_t column = 0; column < columns; ++column) {
             float accumulator = 0.0F;
@@ -134,6 +183,100 @@ Tensor matmul(const Tensor& lhs, const Tensor& rhs) {
                                rhs.get(index * columns + column);
             }
             result.set(row * columns + column, accumulator);
+        }
+    }
+    return result;
+}
+
+Tensor linear(const Tensor& weight, const Tensor& input) {
+    require_valid(weight, "weight");
+    require_valid(input, "input");
+    if (weight.rank() != 2 || (input.rank() != 1 && input.rank() != 2)) {
+        throw std::invalid_argument("linear expects weight rank 2 and input rank 1 or 2");
+    }
+    const std::size_t output_features = weight.shape()[0];
+    const std::size_t input_features = weight.shape()[1];
+    if (input.shape().back() != input_features) {
+        throw std::invalid_argument("linear input width does not match weight input dimension");
+    }
+    const std::size_t input_rows = input.rank() == 1 ? 1 : input.shape()[0];
+    if (weight.type() == DataType::F32 && input.type() == DataType::F32 &&
+        weight.is_contiguous() && input.is_contiguous() && input_rows != 0 &&
+        output_features != 0 && input_features >= 8 &&
+        backend::cpu::avx2_fma_kernels_available()) {
+        const std::vector<std::size_t> result_shape = input.rank() == 1
+            ? std::vector<std::size_t>{output_features}
+            : std::vector<std::size_t>{input_rows, output_features};
+        Tensor result = Tensor::allocate(result_shape, DataType::F32,
+                                         output_memory(weight, &input));
+        backend::cpu::detail::linear_avx2_fma(
+            static_cast<const float*>(weight.data()),
+            static_cast<const float*>(input.data()),
+            static_cast<float*>(result.data()), input_rows, output_features,
+            input_features);
+        return result;
+    }
+    return linear_reference(weight, input);
+}
+
+Tensor linear_reference(const Tensor& weight, const Tensor& input) {
+    require_valid(weight, "weight");
+    require_valid(input, "input");
+    if (weight.rank() != 2 || (input.rank() != 1 && input.rank() != 2)) {
+        throw std::invalid_argument("linear expects weight rank 2 and input rank 1 or 2");
+    }
+    const std::size_t output_features = weight.shape()[0];
+    const std::size_t input_features = weight.shape()[1];
+    if (input.shape().back() != input_features) {
+        throw std::invalid_argument("linear input width does not match weight input dimension");
+    }
+    const std::size_t input_rows = input.rank() == 1 ? 1 : input.shape()[0];
+    const std::vector<std::size_t> result_shape = input.rank() == 1
+        ? std::vector<std::size_t>{output_features}
+        : std::vector<std::size_t>{input_rows, output_features};
+    Tensor result = Tensor::allocate(result_shape, DataType::F32,
+                                     output_memory(weight, &input));
+    if (weight.type() == DataType::F32 && input.type() == DataType::F32 &&
+        weight.is_contiguous() && input.is_contiguous()) {
+        if (input_rows == 0 || output_features == 0 || input_features == 0) {
+            return result;
+        }
+        const auto* weight_data = static_cast<const float*>(weight.data());
+        const auto* input_data = static_cast<const float*>(input.data());
+        auto* result_data = static_cast<float*>(result.data());
+        for (std::size_t row = 0; row < input_rows; ++row) {
+            for (std::size_t output_feature = 0;
+                 output_feature < output_features;
+                 ++output_feature) {
+                float accumulator = 0.0F;
+                const float* weight_row = weight_data + output_feature * input_features;
+                const float* input_row = input_data + row * input_features;
+                for (std::size_t input_feature = 0;
+                     input_feature < input_features;
+                     ++input_feature) {
+                    accumulator += weight_row[input_feature] * input_row[input_feature];
+                }
+                result_data[row * output_features + output_feature] = accumulator;
+            }
+        }
+        return result;
+    }
+    for (std::size_t row = 0; row < input_rows; ++row) {
+        for (std::size_t output_feature = 0;
+             output_feature < output_features;
+             ++output_feature) {
+            float accumulator = 0.0F;
+            for (std::size_t input_feature = 0;
+                 input_feature < input_features;
+                 ++input_feature) {
+                const std::size_t input_index = input.rank() == 1
+                    ? input_feature : row * input_features + input_feature;
+                accumulator += weight.get(output_feature * input_features + input_feature) *
+                               input.get(input_index);
+            }
+            const std::size_t output_index = input.rank() == 1
+                ? output_feature : row * output_features + output_feature;
+            result.set(output_index, accumulator);
         }
     }
     return result;
