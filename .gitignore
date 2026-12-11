@@ -9,6 +9,9 @@ venv/
 # Скачанные ассеты (модели, голоса) — восстанавливаются через setup_assets.py
 assets/
 
+# Большие локальные checkpoint/JRM файлы не попадают в Git
+models/
+
 # Локальные файлы сессии
 *.part
 *.wav
@@ -18,3 +21,20 @@ assets/
 
 # Логи
 *.log
+
+# Native CMake/compiler artifacts
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+*.so
+*.so.*
+*.dll
+*.dylib
+*.a
+*.lib
+*.pdb
+*.obj
+*.o
