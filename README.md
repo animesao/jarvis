@@ -1,6 +1,6 @@
 # J.A.R.V.I.S. — локальный голосовой ассистент
 
-> **Нативный inference пока не готов к ответам модели.** `neural_runtime/` — отдельный C++20 фундамент с C ABI, tensor storage/kernels и начальными AVX2/FMA fast paths для матричных операций. Он пока не загружает исполняемую модель, не токенизирует текст и не генерирует ответы.
+> **Нативный inference пока не готов к ответам модели.** `neural_runtime/` — отдельный C++20 фундамент с C ABI, Tensor Engine, начальными AVX2/FMA fast paths для матричных операций и теперь с отдельно вызываемым одним Qwen3 decoder layer. Для закреплённой ревизии Qwen3-0.6B также реализованы native tokenizer и chat-template renderer. Полная модель и генерация не готовы; runtime не собирает и не загружает полную inference-ready модель.
 >
 > Существующее Python-приложение продолжает использовать прежний LLM-путь из `brain.py` (Ollama или Transformers). Он не подключён к `neural_runtime`; отсутствие legacy-модели не означает, что inference уже реализован нативно.
 
@@ -39,18 +39,20 @@ python webapp/server.py          # браузерный чат, по умолч�
 
 ## Нативный runtime
 
-Реализация не зависит от готового inference framework. Сейчас в `neural_runtime/` есть C++20 shared library, C ABI v1, F32/BF16 tensor storage и views, scalar reference ops, условные AVX2/FMA `matmul`/`linear`, CPU/OS feature detection, Safetensors mmap reader, базовый Qwen3 config parser, проверка метаданных/shape для single- и sharded-checkpoint и загрузка валидированных F32/BF16 весов в собственные tensor storage с учётом memory budget. Проверки checkpoint используют synthetic fixtures; официальный Qwen3 checkpoint в этой среде не проверен.
+В `neural_runtime/` теперь реализованы C++20 Qwen3-0.6B tokenizer и совместимый renderer официального chat template для строго закреплённой ревизии `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca`. Внедрены Unicode 14 NFC/UTF-8, фактическая byte-level pretokenization и 151 387 ranked BPE merges, special-token metadata, exact decode behavior и детерминированная сборка thinking/tool prompts без исполнения Jinja. Интеграционные тесты проверяют локальные официальные tokenizer assets и независимые ID/prompt-byte golden fixtures. Assets скачиваются в игнорируемый `models/qwen3/tokenizer/` и не коммитятся.
 
-Сборка и тесты требуют CMake 3.20+, C++20 compiler и C compiler:
+Stage G добавляет переиспользуемые native-операции (embedding lookup, rank-N projection, RMSNorm, RoPE, GQA, masked softmax, SwiGLU/MLP, residuals) и один отдельно вызываемый Qwen3 decoder layer поверх существующих `Qwen3Config`, `Qwen3Weights` и Tensor Engine. F32/BF16 веса и выходы сравниваются с закреплённой reference fixture из Hugging Face Transformers; слой тестируется на маленьком синтетическом checkpoint. Это не official-checkpoint validation и не полная модель: 28-layer execution, model-level embeddings/logits/generation, KV cache и inference API отсутствуют. C++20 shared library также содержит C ABI v1, F32/BF16 tensor storage/kernels, условные AVX2/FMA `matmul`/`linear` и Safetensors reader. C ABI не изменён, приложение не подключает native tokenizer или decoder, `model_loaded` остаётся `false`.
+
+Сборка требует CMake 3.20+, C++20 compiler и C compiler. Для обязательной official-asset integration проверки сначала скачайте tokenizer files:
 
 ```sh
-cmake -S neural_runtime -B neural_runtime/build -DCMAKE_BUILD_TYPE=Release
+python3 tools/download_qwen3_tokenizer.py
+cmake -S neural_runtime -B neural_runtime/build -DCMAKE_BUILD_TYPE=Release \
+  -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=ON
 cmake --build neural_runtime/build --parallel
 ctest --test-dir neural_runtime/build --output-on-failure
 ```
 
-Подробности — в [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md), а ограничения CPU fast paths — в [`neural_runtime/CPU_BACKEND.md`](neural_runtime/CPU_BACKEND.md). Release, Debug и ASan/UBSan сборки в текущей среде прошли по **5/5 CTest suites** каждая.
+Подробности — в [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md), [`neural_runtime/TOKENIZER.md`](neural_runtime/TOKENIZER.md), [`neural_runtime/CHAT_TEMPLATE.md`](neural_runtime/CHAT_TEMPLATE.md), [`neural_runtime/TRANSFORMER.md`](neural_runtime/TRANSFORMER.md), [`neural_runtime/ATTENTION.md`](neural_runtime/ATTENTION.md) и [`neural_runtime/NUMERICAL_VALIDATION.md`](neural_runtime/NUMERICAL_VALIDATION.md). В этой Linux-среде Debug, Release и ASan/UBSan CTest прошли по **11/11 suites** каждый, с pinned tokenizer integration включённым.
 
-Не реализованы tokenizer/BPE и chat template, Transformer forward pass, KV cache, sampling, text generation, streaming, native integration в Python и model-level benchmarks. `model_loaded` остаётся `false`; скорость генерации и память модели не измерялись. См. [`neural_runtime/README.md`](neural_runtime/README.md) и [`neural_runtime/ARCHITECTURE.md`](neural_runtime/ARCHITECTURE.md) для stage status.
-
-Есть необязательный synthetic microbenchmark только для матричных kernels: `-DJARVIS_BUILD_BENCHMARKS=ON`. Один sandbox run дал около **8.18×** для matmul и **7.85×** для linear относительно scalar reference на выбранных F32 shapes. Это не результат model inference; полный замер и ограничения приведены в [`neural_runtime/BENCHMARKS.md`](neural_runtime/BENCHMARKS.md).
+Реализован один decoder layer, но не полный 28-layer Transformer, model-level embedding/logits path, KV cache, sampling, text generation, streaming, native app integration или inference benchmark. Опциональный tokenizer benchmark измеряет только standalone encode/decode и не заявляет преимущество над другой реализацией. Synthetic matrix-kernel benchmark остаётся отдельным; Stage G performance measurement не выполнялся. См. [`neural_runtime/README.md`](neural_runtime/README.md), [`neural_runtime/TRANSFORMER.md`](neural_runtime/TRANSFORMER.md), [`neural_runtime/ATTENTION.md`](neural_runtime/ATTENTION.md), [`neural_runtime/NUMERICAL_VALIDATION.md`](neural_runtime/NUMERICAL_VALIDATION.md) и [`neural_runtime/BENCHMARKS.md`](neural_runtime/BENCHMARKS.md).

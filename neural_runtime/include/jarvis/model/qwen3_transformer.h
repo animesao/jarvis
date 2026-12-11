@@ -1,0 +1,111 @@
+#pragma once
+
+#include "jarvis/api/export.h"
+#include "jarvis/model/qwen3_weights.h"
+#include "jarvis/tensor/tensor.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <stdexcept>
+
+namespace jarvis::model {
+
+class JARVIS_NATIVE_API Qwen3TransformerError final : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// Position arrays are either empty (default absolute positions), shared across
+// batches ([S]), or batch-specific ([B,S]). A nonzero key-padding entry means
+// that key is valid. Its length is [S_key] or [B,S_key]. Empty query positions
+// in attention align queries to the final query_length entries of the key
+// range when key_length >= query_length (using explicit key-position values
+// when supplied); otherwise they start at zero.
+struct Qwen3AttentionMask final {
+    std::span<const std::size_t> query_position_ids{};
+    std::span<const std::size_t> key_position_ids{};
+    std::span<const std::uint8_t> key_padding_mask{};
+};
+
+// Cosine and sine tables use the Hugging Face Qwen3 rotate-half layout:
+// [B,S,D], where the first and second halves repeat the same frequencies.
+struct Qwen3RotaryEmbeddings final {
+    tensor::Tensor cosine;
+    tensor::Tensor sine;
+};
+
+// The output is [B,N_query,S_query,D]. probabilities, when requested, are
+// [B,N_query,S_query,S_key]; otherwise probabilities is an invalid Tensor.
+struct Qwen3AttentionResult final {
+    tensor::Tensor output;
+    tensor::Tensor probabilities;
+};
+
+[[nodiscard]] JARVIS_NATIVE_API Qwen3RotaryEmbeddings qwen3_rope_embeddings(
+    std::size_t batch_size,
+    std::size_t sequence_length,
+    std::size_t head_dim,
+    double rope_theta,
+    std::span<const std::size_t> position_ids = {},
+    std::shared_ptr<memory::MemoryManager> memory = {});
+
+// Mutates Q [B,S,NQ,D] and K [B,S,NKV,D] in place. Q/K may be F32 or BF16;
+// each pair is computed in F32 and is stored back in the original activation
+// dtype. Embedding tables must be F32 [B,S,D].
+JARVIS_NATIVE_API void apply_qwen3_rope_in_place(
+    tensor::Tensor& query,
+    tensor::Tensor& key,
+    const Qwen3RotaryEmbeddings& embeddings);
+
+// Q and K use [B,N_heads,S,D]. Returns scaled, unmasked scores [B,NQ,SQ,SK].
+[[nodiscard]] JARVIS_NATIVE_API tensor::Tensor qwen3_grouped_query_attention_scores(
+    const tensor::Tensor& query,
+    const tensor::Tensor& key);
+
+// Applies causal and optional key-padding masks before stable softmax. Fully
+// masked query rows become all zeros, never NaNs. The scores Tensor is changed
+// in place to probabilities.
+JARVIS_NATIVE_API void qwen3_causal_masked_softmax_in_place(
+    tensor::Tensor& scores,
+    const Qwen3AttentionMask& mask = {});
+
+[[nodiscard]] JARVIS_NATIVE_API Qwen3AttentionResult qwen3_grouped_query_attention(
+    const tensor::Tensor& query,
+    const tensor::Tensor& key,
+    const tensor::Tensor& value,
+    const Qwen3AttentionMask& mask = {},
+    bool return_probabilities = false);
+
+// Qwen3 SwiGLU MLP: down_proj(SiLU(gate_proj(x)) * up_proj(x)). Weights are
+// [out,in], input/output activations are [...,hidden], and all intermediates
+// use F32 activations. F32 and BF16 weights are supported without conversion
+// of the complete checkpoint.
+[[nodiscard]] JARVIS_NATIVE_API tensor::Tensor qwen3_mlp(
+    const tensor::Tensor& input,
+    const tensor::Tensor& gate_weight,
+    const tensor::Tensor& up_weight,
+    const tensor::Tensor& down_weight);
+
+class JARVIS_NATIVE_API Qwen3DecoderLayer final {
+public:
+    explicit Qwen3DecoderLayer(std::size_t layer_index) noexcept;
+
+    // Executes one pre-norm Qwen3 decoder layer on F32 hidden states [B,S,H].
+    // It borrows all layer weights from Qwen3Weights and never rematerializes
+    // them. Activations with an attached MemoryManager must share it with the
+    // weights; internal F32 temporaries are charged to that common budget.
+    [[nodiscard]] tensor::Tensor forward(
+        const tensor::Tensor& hidden_states,
+        const Qwen3Weights& weights,
+        std::span<const std::size_t> position_ids = {},
+        std::span<const std::uint8_t> key_padding_mask = {}) const;
+
+    [[nodiscard]] std::size_t layer_index() const noexcept;
+
+private:
+    std::size_t layer_index_{0};
+};
+
+}  // namespace jarvis::model

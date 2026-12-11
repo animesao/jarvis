@@ -2,25 +2,37 @@
 
 ## Implemented now
 
-No LLM forward or generation pipeline is implemented. `Qwen3Checkpoint` validates checkpoint metadata, and `Qwen3Weights::load` can copy supported F32/BF16 tensors into aligned owned storage under a `MemoryManager` budget (including tied-head aliasing). Those tensors are not yet used in a forward pass. There are no token IDs, logits, model lifecycle, or text-generation entry point. Runtime status always reports `model_loaded: false`.
+The native runtime has a **Stage G, independently callable Qwen3 decoder-layer API**, but it is not a complete model inference pipeline.
 
-## Target Qwen3-0.6B pipeline
+Available building blocks include:
 
-The initial model pipeline is expected to consist of:
+- Qwen3 config/checkpoint validation and budgeted F32/BF16 `Qwen3Weights` materialization;
+- tensor embedding lookup, rank-N linear, RMSNorm, residual, and copy operations;
+- Q/K per-head RMSNorm, Qwen3 default RoPE, scaled GQA, causal/key-padding masking, and SwiGLU MLP;
+- `Qwen3DecoderLayer::forward` for one configured layer over caller-provided F32 hidden states `[B,S,H]`, borrowing the selected layer's actual checkpoint-named weights;
+- a pinned Hugging Face eager-reference JSON fixture and synthetic F32/BF16 one-layer checkpoint tests.
 
-1. Read the core Qwen3 architecture fields from `config.json` (a partial parser/validator now exists); separately validate tokenizer config and remaining model-directory metadata.
-2. Map/read Safetensors metadata and tensor ranges; `Qwen3Checkpoint` validates the single-file or indexed-shard layout, required tensor names, and config-derived shapes. `Qwen3Weights` can materialize F32/BF16 tensor storage within a memory budget, but the weights are not yet connected to inference.
-3. Tokenize messages with the official Qwen3 chat template and byte-level BPE data.
-4. Prefill the prompt through embeddings and each configured Qwen3 layer, writing K/V states into an owned cache.
-5. For each generated token, evaluate only the new position against cached K/V, compute logits, apply repetition/EOS/stop rules and the configured sampler, then decode/stream text.
-6. Release per-request cache resources and preserve the loaded model until explicit unload/runtime shutdown.
+The separate Stage F tokenizer and chat-template renderer remain implemented and unchanged. These pieces are not joined into a model input pipeline. Runtime status still reports `model_loaded: false`; Stage G did not change the C ABI.
 
-The supplied user-facing architecture values (hidden 1024, 28 layers, 16 query heads, 8 KV heads, head size 128, vocab 151936, etc.) must be checked against official files and checkpoint tensor shapes before they become executable constants. No official model files are currently checked in or present in the workspace.
+See [`TRANSFORMER.md`](TRANSFORMER.md), [`ATTENTION.md`](ATTENTION.md), and [`NUMERICAL_VALIDATION.md`](NUMERICAL_VALIDATION.md) for exact API, scope, reference, and tolerance details.
 
-## Numerical contract
+## Still required for full Qwen3-0.6B inference
 
-Every optimized kernel must be checked against a scalar/reference result on small deterministic inputs. Full-context recomputation and cached one-token decode must agree within declared tolerances. BF16/Q8/Q4 error must be measured at operation/logit level, not inferred from smaller checkpoint size.
+1. Validate and run an **official** Qwen3-0.6B config/checkpoint revision, including real checkpoint loading and a pinned end-to-end reference comparison. Current checkpoint and decoder tests use synthetic files/weights only.
+2. Add the top-level model path: token IDs to embeddings, all configured decoder layers, final `model.norm`, `lm_head`, and logits. Stage G's decoder-layer API is callable but does not implement the layer stack.
+3. Add an explicit loaded-model lifecycle, unload/resource ownership, and model status contract; do not set `model_loaded` until that lifecycle is implemented and tested.
+4. Add KV-cache allocation/ownership and one-token cached decoding, with parity against full-context recomputation.
+5. Add sampler/EOS/stop handling and tokenizer decoding, then define streaming/cancellation semantics.
+6. Only after a working official-checkpoint baseline, define CPU performance goals, memory peak measurement, and optimized kernels.
+7. Add a C ABI inference API only after lifecycle, error, cancellation, buffer ownership, and thread-safety contracts are designed.
+8. Integrate the stable C ABI into Python/desktop/web only in a separately authorized milestone; preserve the existing legacy Python inference route until that work is accepted.
 
-## Missing from this milestone
+## Numerical and architectural contract
 
-Tokenizer config/full model-directory validation, official-checkpoint compatibility tests, runtime model lifecycle, embedding lookup, Q/K RMSNorm specialization, RoPE, masks, GQA attention, MLP, residual blocks, final normalization, logits, sampling, tokenizer, chat template, KV cache, streaming, and cancellation. The materialized `Qwen3Weights` are not connected to a Qwen3 forward pass. No throughput or model-memory claim is made.
+Use config values as the only source for dimensions, epsilon, theta, head counts, and maximum positions. The current native profile accepts default unscaled full-head RoPE, full causal attention, and SiLU MLP with no attention projection bias. Unsupported architecture/RoPE settings are rejected rather than guessed. Weights may be F32 or BF16; Stage G activations are F32.
+
+The checked-in synthetic fixture compares C++ intermediates and one complete layer against Transformers 4.52.4 at a pinned commit with declared tolerances. It is not an official-checkpoint, 28-layer, logit, generation, KV-cache, or throughput validation. The small-model test's memory-accounting assertions are not a process-RAM or peak-memory measurement.
+
+## Explicit non-goals for Stage G
+
+Full 28-layer execution, top-level model embeddings, final norm/LM head, logits, generation, KV cache, streaming, C ABI inference, Python/app integration, quantization, CUDA, and model-level performance optimization remain out of scope. See the current Stage H plan above for the next official-checkpoint milestone.

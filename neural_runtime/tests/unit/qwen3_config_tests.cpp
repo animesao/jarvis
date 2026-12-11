@@ -85,7 +85,7 @@ const std::string kSmallConfig = R"json({
   "num_hidden_layers":2,
   "num_attention_heads":3,
   "num_key_value_heads":1,
-  "head_dim":7,
+  "head_dim":8,
   "vocab_size":64,
   "rms_norm_eps":0.00001,
   "rope_theta":500000,
@@ -136,9 +136,9 @@ void test_config_from_file_and_variable_dimensions() {
     CHECK(config.hidden_size == 24);
     CHECK(config.num_attention_heads == 3);
     CHECK(config.num_key_value_heads == 1);
-    CHECK(config.head_dim == 7);
-    CHECK(config.q_projection_size() == 21);
-    CHECK(config.kv_projection_size() == 7);
+    CHECK(config.head_dim == 8);
+    CHECK(config.q_projection_size() == 24);
+    CHECK(config.kv_projection_size() == 8);
     CHECK(!config.tie_word_embeddings);
 
     const auto parsed = jarvis::model::Qwen3Config::parse(kSmallConfig);
@@ -182,11 +182,38 @@ void test_validation_errors() {
         [&] { (void)jarvis::model::Qwen3Config::parse(biased_attention); },
         "attention_bias=true");
 
+    std::string odd_head_dim = kSmallConfig;
+    odd_head_dim.replace(odd_head_dim.find("\"head_dim\":8"),
+                         std::string("\"head_dim\":8").size(), "\"head_dim\":7");
+    expect_config_error([&] { (void)jarvis::model::Qwen3Config::parse(odd_head_dim); },
+                        "head_dim must be even");
+
+    std::string scaled_rope = kSmallConfig;
+    scaled_rope.replace(scaled_rope.find("\"attention_bias\":false"),
+                        std::string("\"attention_bias\":false").size(),
+                        "\"attention_bias\":false,\"rope_scaling\":{\"rope_type\":\"linear\",\"factor\":2.0}");
+    expect_config_error([&] { (void)jarvis::model::Qwen3Config::parse(scaled_rope); },
+                        "non-null rope_scaling is unsupported");
+
+    std::string sliding_window = kSmallConfig;
+    sliding_window.replace(sliding_window.find("\"attention_bias\":false"),
+                           std::string("\"attention_bias\":false").size(),
+                           "\"attention_bias\":false,\"use_sliding_window\":true");
+    expect_config_error([&] { (void)jarvis::model::Qwen3Config::parse(sliding_window); },
+                        "use_sliding_window=true is unsupported");
+
+    std::string partial_rope = kSmallConfig;
+    partial_rope.replace(partial_rope.find("\"attention_bias\":false"),
+                         std::string("\"attention_bias\":false").size(),
+                         "\"attention_bias\":false,\"partial_rotary_factor\":0.5");
+    expect_config_error([&] { (void)jarvis::model::Qwen3Config::parse(partial_rope); },
+                        "partial_rotary_factor != 1.0 is unsupported");
+
     std::string no_head_dim = kSmallConfig;
-    const auto head_dim_field = no_head_dim.find("  \"head_dim\":7,\n");
+    const auto head_dim_field = no_head_dim.find("  \"head_dim\":8,\n");
     CHECK(head_dim_field != std::string::npos);
     if (head_dim_field != std::string::npos) {
-        no_head_dim.erase(head_dim_field, std::string("  \"head_dim\":7,\n").size());
+        no_head_dim.erase(head_dim_field, std::string("  \"head_dim\":8,\n").size());
     }
     expect_config_error([&] { (void)jarvis::model::Qwen3Config::parse(no_head_dim); },
                         "required config field 'head_dim' is missing");

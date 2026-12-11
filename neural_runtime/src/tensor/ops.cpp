@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -191,23 +192,22 @@ Tensor matmul_reference(const Tensor& lhs, const Tensor& rhs) {
 Tensor linear(const Tensor& weight, const Tensor& input) {
     require_valid(weight, "weight");
     require_valid(input, "input");
-    if (weight.rank() != 2 || (input.rank() != 1 && input.rank() != 2)) {
-        throw std::invalid_argument("linear expects weight rank 2 and input rank 1 or 2");
+    if (weight.rank() != 2 || input.rank() == 0) {
+        throw std::invalid_argument("linear expects rank-2 weights and input rank at least one");
     }
     const std::size_t output_features = weight.shape()[0];
     const std::size_t input_features = weight.shape()[1];
     if (input.shape().back() != input_features) {
         throw std::invalid_argument("linear input width does not match weight input dimension");
     }
-    const std::size_t input_rows = input.rank() == 1 ? 1 : input.shape()[0];
+    const std::size_t input_rows = dimension_product(input.shape(), 0, input.rank() - 1);
     if (weight.type() == DataType::F32 && input.type() == DataType::F32 &&
         weight.is_contiguous() && input.is_contiguous() && input_rows != 0 &&
         output_features != 0 && input_features >= 8 &&
         backend::cpu::avx2_fma_kernels_available()) {
-        const std::vector<std::size_t> result_shape = input.rank() == 1
-            ? std::vector<std::size_t>{output_features}
-            : std::vector<std::size_t>{input_rows, output_features};
-        Tensor result = Tensor::allocate(result_shape, DataType::F32,
+        std::vector<std::size_t> result_shape = input.shape();
+        result_shape.back() = output_features;
+        Tensor result = Tensor::allocate(std::move(result_shape), DataType::F32,
                                          output_memory(weight, &input));
         backend::cpu::detail::linear_avx2_fma(
             static_cast<const float*>(weight.data()),
@@ -222,19 +222,18 @@ Tensor linear(const Tensor& weight, const Tensor& input) {
 Tensor linear_reference(const Tensor& weight, const Tensor& input) {
     require_valid(weight, "weight");
     require_valid(input, "input");
-    if (weight.rank() != 2 || (input.rank() != 1 && input.rank() != 2)) {
-        throw std::invalid_argument("linear expects weight rank 2 and input rank 1 or 2");
+    if (weight.rank() != 2 || input.rank() == 0) {
+        throw std::invalid_argument("linear expects rank-2 weights and input rank at least one");
     }
     const std::size_t output_features = weight.shape()[0];
     const std::size_t input_features = weight.shape()[1];
     if (input.shape().back() != input_features) {
         throw std::invalid_argument("linear input width does not match weight input dimension");
     }
-    const std::size_t input_rows = input.rank() == 1 ? 1 : input.shape()[0];
-    const std::vector<std::size_t> result_shape = input.rank() == 1
-        ? std::vector<std::size_t>{output_features}
-        : std::vector<std::size_t>{input_rows, output_features};
-    Tensor result = Tensor::allocate(result_shape, DataType::F32,
+    const std::size_t input_rows = dimension_product(input.shape(), 0, input.rank() - 1);
+    std::vector<std::size_t> result_shape = input.shape();
+    result_shape.back() = output_features;
+    Tensor result = Tensor::allocate(std::move(result_shape), DataType::F32,
                                      output_memory(weight, &input));
     if (weight.type() == DataType::F32 && input.type() == DataType::F32 &&
         weight.is_contiguous() && input.is_contiguous()) {
@@ -269,14 +268,47 @@ Tensor linear_reference(const Tensor& weight, const Tensor& input) {
             for (std::size_t input_feature = 0;
                  input_feature < input_features;
                  ++input_feature) {
-                const std::size_t input_index = input.rank() == 1
-                    ? input_feature : row * input_features + input_feature;
+                const std::size_t input_index = row * input_features + input_feature;
                 accumulator += weight.get(output_feature * input_features + input_feature) *
                                input.get(input_index);
             }
-            const std::size_t output_index = input.rank() == 1
-                ? output_feature : row * output_features + output_feature;
-            result.set(output_index, accumulator);
+            result.set(row * output_features + output_feature, accumulator);
+        }
+    }
+    return result;
+}
+
+Tensor embedding_lookup(const Tensor& embedding_weight, const Tensor& token_ids) {
+    require_valid(embedding_weight, "embedding weight");
+    require_valid(token_ids, "token IDs");
+    if (embedding_weight.rank() != 2 || token_ids.rank() != 2) {
+        throw std::invalid_argument("embedding_lookup expects [vocab,hidden] weights and [B,S] IDs");
+    }
+    if (token_ids.type() != DataType::F32) {
+        throw std::invalid_argument("embedding_lookup token IDs must use F32 tensor storage");
+    }
+    constexpr std::size_t kLargestExactlyAddressableVocab = 1U << 24U;
+    const std::size_t vocabulary = embedding_weight.shape()[0];
+    const std::size_t hidden_size = embedding_weight.shape()[1];
+    if (vocabulary > kLargestExactlyAddressableVocab) {
+        throw std::invalid_argument("F32 token ID representation cannot exactly address this vocabulary");
+    }
+    for (std::size_t token_index = 0; token_index < token_ids.element_count(); ++token_index) {
+        const float raw_id = token_ids.get(token_index);
+        if (!std::isfinite(raw_id) || raw_id < 0.0F || std::trunc(raw_id) != raw_id ||
+            static_cast<double>(raw_id) >= static_cast<double>(vocabulary)) {
+            throw std::out_of_range("embedding_lookup received a non-integral or out-of-range token ID");
+        }
+    }
+    const std::size_t batch = token_ids.shape()[0];
+    const std::size_t sequence = token_ids.shape()[1];
+    Tensor result = Tensor::allocate({batch, sequence, hidden_size}, DataType::F32,
+                                     output_memory(embedding_weight, &token_ids));
+    for (std::size_t token_index = 0; token_index < token_ids.element_count(); ++token_index) {
+        const std::size_t token_id = static_cast<std::size_t>(token_ids.get(token_index));
+        for (std::size_t feature = 0; feature < hidden_size; ++feature) {
+            result.set(token_index * hidden_size + feature,
+                       embedding_weight.get(token_id * hidden_size + feature));
         }
     }
     return result;
@@ -284,6 +316,38 @@ Tensor linear_reference(const Tensor& weight, const Tensor& input) {
 
 Tensor add(const Tensor& lhs, const Tensor& rhs) {
     return broadcast_binary(lhs, rhs, [](const float a, const float b) { return a + b; });
+}
+
+Tensor residual_add(const Tensor& lhs, const Tensor& rhs) {
+    require_valid(lhs, "residual");
+    require_valid(rhs, "residual update");
+    if (lhs.shape() != rhs.shape()) {
+        throw std::invalid_argument("residual_add requires identical tensor shapes");
+    }
+    Tensor result = Tensor::allocate(lhs.shape(), DataType::F32,
+                                     output_memory(lhs, &rhs));
+    for (std::size_t index = 0; index < result.element_count(); ++index) {
+        result.set(index, lhs.get(index) + rhs.get(index));
+    }
+    return result;
+}
+
+Tensor contiguous_copy(const Tensor& input) {
+    require_valid(input, "input");
+    Tensor result = Tensor::allocate(input.shape(), input.type(), input.memory_manager());
+    if (input.element_count() == 0) {
+        return result;
+    }
+    if (input.is_contiguous()) {
+        const std::size_t byte_count =
+            input.element_count() * data_type_size(input.type());
+        std::memcpy(result.data(), input.data(), byte_count);
+        return result;
+    }
+    for (std::size_t index = 0; index < input.element_count(); ++index) {
+        result.set(index, input.get(index));
+    }
+    return result;
 }
 
 Tensor multiply(const Tensor& lhs, const Tensor& rhs) {
