@@ -156,7 +156,9 @@ jobs:
 
       - name: Download offline voice assets on Windows
         if: runner.os == 'Windows'
-        run: python setup_assets.py
+        env:
+          PYTHONUTF8: "1"
+        run: python -X utf8 setup_assets.py
 
       - name: Freeze the desktop application on Linux
         if: runner.os == 'Linux'
