@@ -1,0 +1,12 @@
+# Exact top-level runtime/build dependencies for desktop release installers.
+# Keep these aligned with requirements.txt and the PyInstaller hooks used by the bundle.
+pystray==0.19.5
+Pillow==10.4.0
+sounddevice==0.5.6
+vosk==0.3.45
+piper-tts==1.9.0
+onnxruntime==1.23.2
+numpy==1.26.4
+requests==2.32.5
+python-xlib==0.33; sys_platform == "linux"
+pyinstaller==6.22.3

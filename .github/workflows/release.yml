@@ -4,14 +4,21 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
+# Checkout and artifact handling need read-only repository access. Only the
+# tag-only publish job below receives contents: write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate-release:
     name: Validate release version and notes
     runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      release_tag: ${{ steps.metadata.outputs.release_tag }}
+      notes_artifact: ${{ steps.metadata.outputs.notes_artifact }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -21,16 +28,72 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Extract versioned release notes
-        run: python tools/release_notes.py "$GITHUB_REF_NAME" --output release-notes.md
+      - name: Derive version and extract matching release notes
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            push)
+              release_tag="$GITHUB_REF_NAME"
+              version="${release_tag#v}"
+              notes_artifact="release-notes"
+              ;;
+            workflow_dispatch)
+              version="$(tr -d '\r\n' < VERSION)"
+              release_tag="v${version}"
+              notes_artifact="release-notes-dry-run"
+              ;;
+            *)
+              echo "Unsupported release workflow event: $GITHUB_EVENT_NAME" >&2
+              exit 1
+              ;;
+          esac
 
-      - name: Share release notes with publisher
+          python tools/release_notes.py "$release_tag" --output release-notes.md
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'release_tag=%s\n' "$release_tag" >> "$GITHUB_OUTPUT"
+          printf 'notes_artifact=%s\n' "$notes_artifact" >> "$GITHUB_OUTPUT"
+
+      - name: Add release validation summary
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+          RELEASE_TAG: ${{ steps.metadata.outputs.release_tag }}
+          NOTES_ARTIFACT: ${{ steps.metadata.outputs.notes_artifact }}
+        shell: bash
+        run: |
+          {
+            echo "## Release validation"
+            echo
+            echo "- Version: \`$VERSION\`"
+            echo "- Release identifier: \`$RELEASE_TAG\`"
+            echo "- Commit SHA: \`$GITHUB_SHA\`"
+            echo "- Validation platform: \`ubuntu-22.04\`"
+            echo "- Release-notes file: \`release-notes.md\`"
+            echo "- Release-notes artifact: \`$NOTES_ARTIFACT\`"
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo
+              echo "> DRY RUN — no GitHub Release was published. No version tag was created or pushed."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release notes for a tagged release
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: release-notes.md
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
+
+      - name: Upload release notes for a manual dry run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes-dry-run
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 7
 
   test-release:
     name: Release CI checks
@@ -45,19 +108,24 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: installers-windows
+            platform_label: Windows x64
+            release_artifact: installers-windows
+            dry_run_artifact: installer-windows-dry-run
           - os: ubuntu-22.04
-            artifact: installers-linux
+            platform_label: Linux x86-64 (Ubuntu 22.04)
+            release_artifact: installers-linux
+            dry_run_artifact: installer-linux-dry-run
     steps:
       - name: Check out source
         uses: actions/checkout@v7
 
-      - name: Set up Python on Windows
+      - name: Set up Python 3.11 on Windows
         if: runner.os == 'Windows'
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: requirements-release.txt
 
       - name: Install Linux build and runtime libraries
         if: runner.os == 'Linux'
@@ -70,17 +138,17 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install innosetup --yes --no-progress
 
-      - name: Install desktop dependencies and PyInstaller on Linux
+      - name: Install pinned desktop dependencies on Linux
         if: runner.os == 'Linux'
         run: |
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -r requirements.txt "pyinstaller==6.22.3"
+          .venv/bin/python -m pip install -r requirements-release.txt
 
-      - name: Install desktop dependencies and PyInstaller on Windows
+      - name: Install pinned desktop dependencies on Windows
         if: runner.os == 'Windows'
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt "pyinstaller==6.22.3"
+          python -m pip install -r requirements-release.txt
 
       - name: Download offline voice assets on Linux
         if: runner.os == 'Linux'
@@ -98,39 +166,258 @@ jobs:
         if: runner.os == 'Windows'
         run: python tools/build_desktop.py
 
-      - name: Build Linux Debian package
+      - name: Build and verify Linux Debian package
         if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          PLATFORM_LABEL: ${{ matrix.platform_label }}
+          RELEASE_ARTIFACT: ${{ matrix.release_artifact }}
+          DRY_RUN_ARTIFACT: ${{ matrix.dry_run_artifact }}
+        shell: bash
         run: |
-          version="$(tr -d '\r\n' < VERSION)"
-          .venv/bin/python tools/package_linux_deb.py --version "$version"
-          (cd release && sha256sum "JARVIS-${version}-linux-x64.deb" > "JARVIS-${version}-linux-x64.deb.sha256")
+          set -euo pipefail
+          package_name="JARVIS-${VERSION}-linux-x64.deb"
+          package_path="release/${package_name}"
+          checksum_name="${package_name}.sha256"
+          checksum_path="release/${checksum_name}"
 
-      - name: Build Windows setup executable
+          .venv/bin/python tools/package_linux_deb.py --version "$VERSION"
+          test -s "$package_path"
+          dpkg-deb --info "$package_path"
+          package_id="$(dpkg-deb --field "$package_path" Package)"
+          package_version="$(dpkg-deb --field "$package_path" Version)"
+          package_arch="$(dpkg-deb --field "$package_path" Architecture)"
+          [[ "$package_id" == "jarvis" ]]
+          [[ "$package_version" == "$VERSION" ]]
+          [[ "$package_arch" == "amd64" ]]
+
+          (
+            cd release
+            sha256sum "$package_name" > "$checksum_name"
+            sha256sum --check "$checksum_name"
+          )
+          test -s "$checksum_path"
+          installer_hash="$(sha256sum "$package_path" | awk '{print $1}')"
+          installer_size="$(stat -c '%s' "$package_path")"
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            artifact_name="$DRY_RUN_ARTIFACT"
+          else
+            artifact_name="$RELEASE_ARTIFACT"
+          fi
+          {
+            echo "## Installer build: ${PLATFORM_LABEL}"
+            echo
+            echo "- Version: \`$VERSION\`"
+            echo "- Commit SHA: \`$GITHUB_SHA\`"
+            echo "- Build platform: \`${PLATFORM_LABEL}\` on \`${RUNNER_OS}\`"
+            echo "- Installer: \`${package_name}\` (${installer_size} bytes)"
+            echo "- SHA-256: \`${installer_hash}\` (verified with \`sha256sum -c\`)"
+            echo "- Checksum file: \`${checksum_name}\`"
+            echo "- Actions Artifact: \`${artifact_name}\`"
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo
+              echo "> DRY RUN — no GitHub Release was published."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and verify Windows installer
         if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          PLATFORM_LABEL: ${{ matrix.platform_label }}
+          RELEASE_ARTIFACT: ${{ matrix.release_artifact }}
+          DRY_RUN_ARTIFACT: ${{ matrix.dry_run_artifact }}
         shell: pwsh
         run: |
-          $version = (Get-Content VERSION -Raw).Trim()
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force release | Out-Null
-          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
-          & $compiler "/DMyAppVersion=$version" "packaging/windows/JARVIS.iss"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $installer = "release/JARVIS-$version-windows-x64-setup.exe"
-          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $(Split-Path $installer -Leaf)" | Set-Content "$installer.sha256" -Encoding ascii
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+            throw "Inno Setup compiler not found: $compiler"
+          }
 
-      - name: Upload installer artifacts
+          & $compiler "/DMyAppVersion=$($env:VERSION)" 'packaging/windows/JARVIS.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $installer = "release/JARVIS-$env:VERSION-windows-x64-setup.exe"
+          $checksum = "$installer.sha256"
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw "Windows installer was not produced: $installer"
+          }
+          $installerItem = Get-Item -LiteralPath $installer
+          if ($installerItem.Length -le 0) { throw "Windows installer is empty: $installer" }
+
+          $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          $installerName = [System.IO.Path]::GetFileName($installer)
+          [System.IO.File]::WriteAllText(
+            $checksum,
+            "$installerHash  $installerName`n",
+            [System.Text.Encoding]::ASCII
+          )
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw "Windows installer disappeared after checksum generation: $installer"
+          }
+          if (-not (Test-Path -LiteralPath $checksum -PathType Leaf)) {
+            throw "Windows checksum file was not produced: $checksum"
+          }
+          $checksumItem = Get-Item -LiteralPath $checksum
+          if ($checksumItem.Length -le 0) { throw "Windows checksum file is empty: $checksum" }
+
+          $checksumFields = ([System.IO.File]::ReadAllText($checksum).Trim() -split '\s+', 2)
+          if ($checksumFields.Count -ne 2 -or
+              $checksumFields[0].ToLowerInvariant() -ne $installerHash -or
+              $checksumFields[1] -ne $installerName) {
+            throw "Windows checksum file does not match the installer: $checksum"
+          }
+          $verifiedHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($verifiedHash -ne $checksumFields[0].ToLowerInvariant()) {
+            throw "Windows installer SHA-256 verification failed: $installer"
+          }
+
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $artifactName = $env:DRY_RUN_ARTIFACT
+          } else {
+            $artifactName = $env:RELEASE_ARTIFACT
+          }
+          $summary = @"
+          ## Installer build: $env:PLATFORM_LABEL
+
+          - Version: ``$env:VERSION``
+          - Commit SHA: ``$env:GITHUB_SHA``
+          - Build platform: ``$env:PLATFORM_LABEL`` on ``$env:RUNNER_OS``
+          - Installer: ``$installerName`` ($($installerItem.Length) bytes)
+          - SHA-256: ``$installerHash`` (verified with ``Get-FileHash``)
+          - Checksum file: ``$([System.IO.Path]::GetFileName($checksum))``
+          - Actions Artifact: ``$artifactName``
+          "@
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $summary += "`n> DRY RUN — no GitHub Release was published.`n"
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary -Encoding utf8
+
+      - name: Upload tagged-release installer files
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ matrix.release_artifact }}
           path: release/*
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
+
+      - name: Upload dry-run installer files
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.dry_run_artifact }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  summarize-dry-run:
+    name: Verify dry-run artifacts and summarize
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    needs: [validate-release, test-release, build-installers]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download Windows dry-run artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-windows-dry-run
+          path: dry-run/windows
+
+      - name: Download Linux dry-run artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-linux-dry-run
+          path: dry-run/linux
+
+      - name: Download dry-run release notes
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes-dry-run
+          path: dry-run/notes
+
+      - name: Verify downloaded checksums and write consolidated summary
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.validate-release.outputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          windows_name="JARVIS-${VERSION}-windows-x64-setup.exe"
+          linux_name="JARVIS-${VERSION}-linux-x64.deb"
+          windows_file="dry-run/windows/${windows_name}"
+          linux_file="dry-run/linux/${linux_name}"
+          windows_checksum="${windows_name}.sha256"
+          linux_checksum="${linux_name}.sha256"
+          notes_file='dry-run/notes/release-notes.md'
+
+          windows_file_count="$(find dry-run/windows -type f | wc -l)"
+          linux_file_count="$(find dry-run/linux -type f | wc -l)"
+          notes_file_count="$(find dry-run/notes -type f | wc -l)"
+          [[ "$windows_file_count" -eq 2 ]] || {
+            echo "Expected exactly two Windows artifact files, found $windows_file_count" >&2
+            exit 1
+          }
+          [[ "$linux_file_count" -eq 2 ]] || {
+            echo "Expected exactly two Linux artifact files, found $linux_file_count" >&2
+            exit 1
+          }
+          [[ "$notes_file_count" -eq 1 ]] || {
+            echo "Expected exactly one release-notes artifact file, found $notes_file_count" >&2
+            exit 1
+          }
+          test -s "$windows_file"
+          test -s "dry-run/windows/${windows_checksum}"
+          test -s "$linux_file"
+          test -s "dry-run/linux/${linux_checksum}"
+          test -s "$notes_file"
+          (cd dry-run/windows && sha256sum --check "$windows_checksum")
+          (cd dry-run/linux && sha256sum --check "$linux_checksum")
+
+          windows_size="$(stat -c '%s' "$windows_file")"
+          linux_size="$(stat -c '%s' "$linux_file")"
+          windows_checksum_size="$(stat -c '%s' "dry-run/windows/${windows_checksum}")"
+          linux_checksum_size="$(stat -c '%s' "dry-run/linux/${linux_checksum}")"
+          notes_size="$(stat -c '%s' "$notes_file")"
+          windows_hash="$(sha256sum "$windows_file" | awk '{print $1}')"
+          linux_hash="$(sha256sum "$linux_file" | awk '{print $1}')"
+          notes_hash="$(sha256sum "$notes_file" | awk '{print $1}')"
+          {
+            echo "## J.A.R.V.I.S. release dry-run results"
+            echo
+            echo "- Version: \`$VERSION\` (\`$RELEASE_TAG\`)"
+            echo "- Commit SHA: \`$GITHUB_SHA\`"
+            echo "- Build platforms: Windows x64 (\`windows-latest\`) and Linux x86-64 (\`ubuntu-22.04\`)"
+            echo
+            echo "### Windows installer"
+            echo "- Artifact: \`installer-windows-dry-run\`"
+            echo "- File: \`${windows_name}\` (${windows_size} bytes)"
+            echo "- SHA-256: \`${windows_hash}\` (downloaded checksum verified)"
+            echo "- Checksum file: \`${windows_checksum}\` (${windows_checksum_size} bytes)"
+            echo
+            echo "### Linux installer"
+            echo "- Artifact: \`installer-linux-dry-run\`"
+            echo "- File: \`${linux_name}\` (${linux_size} bytes)"
+            echo "- SHA-256: \`${linux_hash}\` (downloaded checksum verified)"
+            echo "- Checksum file: \`${linux_checksum}\` (${linux_checksum_size} bytes)"
+            echo
+            echo "### Release notes"
+            echo "- Artifact: \`release-notes-dry-run\`"
+            echo "- File: \`release-notes.md\` (${notes_size} bytes)"
+            echo "- SHA-256: \`${notes_hash}\`"
+            echo
+            echo "> DRY RUN — no GitHub Release was published. No version tag was created or pushed."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish-release:
     name: Publish GitHub release
-    needs: [validate-release, build-installers]
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [validate-release, test-release, build-installers]
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - name: Download release notes
         uses: actions/download-artifact@v8
@@ -150,15 +437,34 @@ jobs:
           name: installers-linux
           path: release-assets
 
-      - name: Create GitHub release and attach installers
+      - name: Verify tag artifacts and create GitHub release
+        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') }}
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate-release.outputs.version }}
+        shell: bash
         run: |
-          mapfile -t files < <(find release-assets -maxdepth 1 -type f -print | sort)
-          if [ "${#files[@]}" -ne 4 ]; then
-            echo "Expected two installers and two SHA-256 files, found ${#files[@]}" >&2
+          set -euo pipefail
+          expected=(
+            "JARVIS-${VERSION}-windows-x64-setup.exe"
+            "JARVIS-${VERSION}-windows-x64-setup.exe.sha256"
+            "JARVIS-${VERSION}-linux-x64.deb"
+            "JARVIS-${VERSION}-linux-x64.deb.sha256"
+          )
+          if [[ "$(find release-assets -type f | wc -l)" -ne 4 ]]; then
+            echo "Expected exactly four installer/checksum files in release-assets" >&2
             exit 1
           fi
+          for file in "${expected[@]}"; do
+            test -s "release-assets/${file}"
+          done
+          (
+            cd release-assets
+            sha256sum --check "JARVIS-${VERSION}-windows-x64-setup.exe.sha256"
+            sha256sum --check "JARVIS-${VERSION}-linux-x64.deb.sha256"
+          )
+          test -s release-notes/release-notes.md
+          mapfile -t files < <(printf '%s\n' "${expected[@]/#/release-assets/}" | sort)
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --verify-tag \
             --title "J.A.R.V.I.S. $GITHUB_REF_NAME" \
