@@ -3,6 +3,23 @@ project(JarvisNativeRuntime VERSION 0.1.0 LANGUAGES C CXX)
 
 option(JARVIS_BUILD_TESTS "Build native runtime unit and ABI smoke tests" ON)
 option(JARVIS_BUILD_BENCHMARKS "Build synthetic CPU matrix-kernel benchmark tools" OFF)
+option(JARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS
+    "Fail CMake configuration unless pinned Qwen3 tokenizer integration assets are present" OFF)
+set(JARVIS_QWEN3_TOKENIZER_ASSET_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../models/qwen3/tokenizer" CACHE PATH
+    "Directory containing the pinned Qwen3 tokenizer assets")
+
+if(JARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS AND NOT JARVIS_BUILD_TESTS)
+    message(FATAL_ERROR "JARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS requires JARVIS_BUILD_TESTS=ON")
+endif()
+if(JARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS)
+    foreach(asset tokenizer.json tokenizer_config.json vocab.json merges.txt)
+        if(NOT EXISTS "${JARVIS_QWEN3_TOKENIZER_ASSET_DIR}/${asset}")
+            message(FATAL_ERROR
+                "Required pinned Qwen3 tokenizer asset is missing: ${JARVIS_QWEN3_TOKENIZER_ASSET_DIR}/${asset}")
+        endif()
+    endforeach()
+endif()
 
 add_library(jarvis_native SHARED
     src/api/c_api.cpp
@@ -13,10 +30,20 @@ add_library(jarvis_native SHARED
     src/model/qwen3_checkpoint.cpp
     src/model/qwen3_config.cpp
     src/model/qwen3_weights.cpp
+    src/model/qwen3_transformer.cpp
     src/model/safetensors.cpp
     src/runtime/runtime.cpp
     src/tensor/ops.cpp
     src/tensor/tensor.cpp
+    src/tokenizer/bpe.cpp
+    src/tokenizer/byte_encoder.cpp
+    src/tokenizer/chat_template.cpp
+    src/tokenizer/pre_tokenizer.cpp
+    src/tokenizer/qwen3_tokenizer.cpp
+    src/tokenizer/sha256.cpp
+    src/tokenizer/special_tokens.cpp
+    src/tokenizer/tokenizer_config.cpp
+    src/tokenizer/unicode.cpp
 )
 
 add_library(Jarvis::Native ALIAS jarvis_native)
@@ -88,6 +115,69 @@ if(JARVIS_BUILD_TESTS)
     add_executable(jarvis_c_api_smoke tests/unit/c_api_smoke.c)
     target_link_libraries(jarvis_c_api_smoke PRIVATE Jarvis::Native)
     add_test(NAME jarvis_c_api_smoke COMMAND jarvis_c_api_smoke)
+
+    add_executable(jarvis_tokenizer_tests tests/unit/tokenizer_tests.cpp)
+    target_link_libraries(jarvis_tokenizer_tests PRIVATE Jarvis::Native)
+    target_compile_features(jarvis_tokenizer_tests PRIVATE cxx_std_20)
+    set_target_properties(jarvis_tokenizer_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_tokenizer_tests COMMAND jarvis_tokenizer_tests)
+
+    add_executable(jarvis_transformer_ops_tests
+        tests/unit/qwen3_transformer_ops_tests.cpp)
+    target_link_libraries(jarvis_transformer_ops_tests PRIVATE Jarvis::Native)
+    target_compile_features(jarvis_transformer_ops_tests PRIVATE cxx_std_20)
+    set_target_properties(jarvis_transformer_ops_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_transformer_ops_tests COMMAND jarvis_transformer_ops_tests)
+
+    add_executable(jarvis_qwen3_transformer_reference_tests
+        tests/unit/qwen3_transformer_reference_tests.cpp)
+    target_link_libraries(jarvis_qwen3_transformer_reference_tests PRIVATE Jarvis::Native)
+    target_include_directories(jarvis_qwen3_transformer_reference_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(jarvis_qwen3_transformer_reference_tests PRIVATE cxx_std_20)
+    target_compile_definitions(jarvis_qwen3_transformer_reference_tests PRIVATE
+        JARVIS_QWEN3_TRANSFORMER_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/qwen3_transformer_reference.json")
+    set_target_properties(jarvis_qwen3_transformer_reference_tests PROPERTIES
+        CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_qwen3_transformer_reference_tests
+        COMMAND jarvis_qwen3_transformer_reference_tests)
+
+    add_executable(jarvis_qwen3_transformer_api_tests
+        tests/unit/qwen3_transformer_api_tests.cpp)
+    target_link_libraries(jarvis_qwen3_transformer_api_tests PRIVATE Jarvis::Native)
+    target_compile_features(jarvis_qwen3_transformer_api_tests PRIVATE cxx_std_20)
+    set_target_properties(jarvis_qwen3_transformer_api_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_qwen3_transformer_api_tests
+        COMMAND jarvis_qwen3_transformer_api_tests)
+
+    add_executable(jarvis_qwen3_decoder_layer_tests
+        tests/unit/qwen3_decoder_layer_tests.cpp)
+    target_link_libraries(jarvis_qwen3_decoder_layer_tests PRIVATE Jarvis::Native)
+    target_include_directories(jarvis_qwen3_decoder_layer_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(jarvis_qwen3_decoder_layer_tests PRIVATE cxx_std_20)
+    target_compile_definitions(jarvis_qwen3_decoder_layer_tests PRIVATE
+        JARVIS_QWEN3_TRANSFORMER_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/qwen3_transformer_reference.json")
+    set_target_properties(jarvis_qwen3_decoder_layer_tests PROPERTIES
+        CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_qwen3_decoder_layer_tests
+        COMMAND jarvis_qwen3_decoder_layer_tests)
+
+    add_executable(jarvis_qwen3_tokenizer_integration_tests
+        tests/integration/qwen3_tokenizer_integration_tests.cpp)
+    target_link_libraries(jarvis_qwen3_tokenizer_integration_tests PRIVATE Jarvis::Native)
+    target_include_directories(jarvis_qwen3_tokenizer_integration_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(jarvis_qwen3_tokenizer_integration_tests PRIVATE cxx_std_20)
+    target_compile_definitions(jarvis_qwen3_tokenizer_integration_tests PRIVATE
+        JARVIS_QWEN3_TOKENIZER_ASSET_DIR="${JARVIS_QWEN3_TOKENIZER_ASSET_DIR}"
+        JARVIS_QWEN3_TOKENIZER_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/qwen3_0.6b_reference.json")
+    set_target_properties(jarvis_qwen3_tokenizer_integration_tests PROPERTIES
+        CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_qwen3_tokenizer_integration_tests
+        COMMAND jarvis_qwen3_tokenizer_integration_tests)
+    set_tests_properties(jarvis_qwen3_tokenizer_integration_tests PROPERTIES
+        SKIP_RETURN_CODE 77)
 endif()
 
 if(JARVIS_BUILD_BENCHMARKS)
@@ -95,4 +185,13 @@ if(JARVIS_BUILD_BENCHMARKS)
     target_link_libraries(jarvis_matrix_benchmark PRIVATE Jarvis::Native)
     target_compile_features(jarvis_matrix_benchmark PRIVATE cxx_std_20)
     set_target_properties(jarvis_matrix_benchmark PROPERTIES CXX_EXTENSIONS OFF)
+
+    add_executable(jarvis_qwen3_tokenizer_benchmark
+        benchmarks/qwen3_tokenizer_benchmark.cpp)
+    target_link_libraries(jarvis_qwen3_tokenizer_benchmark PRIVATE Jarvis::Native)
+    target_compile_features(jarvis_qwen3_tokenizer_benchmark PRIVATE cxx_std_20)
+    target_compile_definitions(jarvis_qwen3_tokenizer_benchmark PRIVATE
+        JARVIS_QWEN3_TOKENIZER_ASSET_DIR="${JARVIS_QWEN3_TOKENIZER_ASSET_DIR}"
+        JARVIS_BENCHMARK_BUILD_TYPE="$<CONFIG>")
+    set_target_properties(jarvis_qwen3_tokenizer_benchmark PROPERTIES CXX_EXTENSIONS OFF)
 endif()

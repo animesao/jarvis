@@ -13,7 +13,7 @@ Implemented exports:
 - `jarvis_get_last_error(runtime, buffer, capacity, &required_bytes)`
 - `jarvis_clear_last_error(runtime)`
 
-The options struct contains its byte size, ABI version, and optional memory budget. `options == NULL` selects defaults. The runtime status currently reports `initialized`, `backend: scalar` as the general fallback, CPU capability flags, whether AVX2/FMA matrix kernels can be dispatched on this build/CPU, memory counters, and `model_loaded: false`.
+The options struct contains its byte size, ABI version, and optional memory budget. `options == NULL` selects defaults. The runtime status currently reports `initialized`, `backend: scalar` as the general fallback, CPU capability flags, whether AVX2/FMA matrix kernels can be dispatched on this build/CPU, memory counters, and `model_loaded: false`. Stage G adds a standalone C++ `Qwen3DecoderLayer` API, but it is not connected to this C ABI or to a complete model lifecycle; the status remains false.
 
 Per-runtime error-string access is mutex-protected. The runtime status reads immutable capability values and atomic memory counters. As with ordinary opaque handles, callers must not destroy a handle concurrently with another operation on that same handle.
 

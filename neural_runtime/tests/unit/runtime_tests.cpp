@@ -291,9 +291,11 @@ void test_linear_and_matrix_kernel_parity() {
                                                       9, 10, 11, 12, 13, 14, 15, 16})); },
         "linear input dimension mismatch");
     Tensor rank_three_input = Tensor::allocate({1, 1, 17});
-    check_throws<std::invalid_argument>(
-        [&] { (void)linear(weight, rank_three_input); },
-        "linear input rank validation");
+    const Tensor rank_three_output = linear(weight, rank_three_input);
+    CHECK(rank_three_output.shape() == std::vector<std::size_t>({1, 1, 9}));
+    for (std::size_t index = 0; index < rank_three_output.element_count(); ++index) {
+        CHECK_NEAR(rank_three_output.get(index), 0.0, 0.0);
+    }
 
     const auto cpu = jarvis::backend::cpu::detect_cpu_features();
     if (jarvis::backend::cpu::avx2_fma_kernels_available()) {

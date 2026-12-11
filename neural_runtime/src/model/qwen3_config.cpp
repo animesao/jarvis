@@ -108,6 +108,23 @@ Qwen3Config Qwen3Config::parse(const std::string_view json,
         config.head_dim = read_size(object, "head_dim");
         config.attention_bias = detail::as_bool(
             required_field(object, "attention_bias"), "attention_bias");
+        if (const auto found = object.find("partial_rotary_factor"); found != object.end()) {
+            config.partial_rotary_factor = detail::as_number(
+                found->second, "partial_rotary_factor");
+        }
+        if (const auto found = object.find("attention_dropout"); found != object.end()) {
+            config.attention_dropout = detail::as_number(
+                found->second, "attention_dropout");
+        }
+        if (const auto found = object.find("use_sliding_window"); found != object.end()) {
+            config.use_sliding_window = detail::as_bool(
+                found->second, "use_sliding_window");
+        }
+        if (const auto found = object.find("rope_scaling"); found != object.end() &&
+            !std::holds_alternative<std::nullptr_t>(found->second.value)) {
+            throw Qwen3ConfigError(
+                "non-null rope_scaling is unsupported; only default unscaled RoPE is implemented");
+        }
         config.validate();
         return config;
     } catch (const Qwen3ConfigError& error) {
@@ -139,11 +156,34 @@ void Qwen3Config::validate() const {
     if (num_attention_heads % num_key_value_heads != 0) {
         throw Qwen3ConfigError("num_attention_heads must be divisible by num_key_value_heads");
     }
-    if (!std::isfinite(rms_norm_eps) || rms_norm_eps <= 0.0) {
-        throw Qwen3ConfigError("rms_norm_eps must be finite and greater than zero");
+    if (head_dim % 2U != 0U) {
+        throw Qwen3ConfigError("head_dim must be even for Qwen3 rotate-half RoPE");
     }
-    if (!std::isfinite(rope_theta) || rope_theta <= 0.0) {
-        throw Qwen3ConfigError("rope_theta must be finite and greater than zero");
+    if (!std::isfinite(rms_norm_eps) || rms_norm_eps <= 0.0 ||
+        rms_norm_eps > static_cast<double>(std::numeric_limits<float>::max()) ||
+        static_cast<float>(rms_norm_eps) == 0.0F) {
+        throw Qwen3ConfigError("rms_norm_eps must be positive and representable as float32");
+    }
+    if (!std::isfinite(rope_theta) || rope_theta <= 0.0 ||
+        rope_theta > static_cast<double>(std::numeric_limits<float>::max()) ||
+        static_cast<float>(rope_theta) == 0.0F) {
+        throw Qwen3ConfigError("rope_theta must be positive and representable as float32");
+    }
+    if (!std::isfinite(partial_rotary_factor) || partial_rotary_factor <= 0.0) {
+        throw Qwen3ConfigError("partial_rotary_factor must be finite and greater than zero");
+    }
+    if (partial_rotary_factor != 1.0) {
+        throw Qwen3ConfigError("partial_rotary_factor != 1.0 is unsupported");
+    }
+    if (!std::isfinite(attention_dropout) || attention_dropout < 0.0 ||
+        attention_dropout >= 1.0) {
+        throw Qwen3ConfigError("attention_dropout must be finite and in [0, 1)");
+    }
+    if (use_sliding_window) {
+        throw Qwen3ConfigError("use_sliding_window=true is unsupported by the full causal-attention profile");
+    }
+    if (rope_scaling_type != "default") {
+        throw Qwen3ConfigError("unsupported rope_scaling_type '" + rope_scaling_type + "'");
     }
     if (hidden_act != "silu") {
         throw Qwen3ConfigError("unsupported hidden_act '" + hidden_act + "' (expected silu)");

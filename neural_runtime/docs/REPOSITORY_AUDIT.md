@@ -49,17 +49,33 @@ Audit date: 2026-12-11. Scope: all tracked application files, configuration, dep
 | C | Tensor engine and numerical tests | F32/BF16 subset, scalar references, and initial conditional AVX2/FMA `matmul`/`linear` paths have parity tests; broader kernels remain |
 | D | Safetensors/config loader and Qwen3 validation | Single-file and indexed-shard mmap readers, basic config parsing, and config-derived tensor-name/shape checks pass synthetic tests; official checkpoint verification remains |
 | E | Qwen3 checkpoint weight materialization | F32/BF16 weights copy into aligned owned tensors under a shared memory budget; tied output-head alias is tested; real checkpoint not tested |
-| F | Qwen3 tokenizer and chat template | Not started |
-| G | Qwen3 Transformer operations | Not started |
-| H | Real CPU inference with an official checkpoint | Not started; no official model available in the workspace |
+| F | Qwen3 tokenizer and chat template | Implemented for the pinned Qwen3-0.6B tokenizer revision; official asset/hash and independent reference ID/prompt-byte integration checks pass. No inference integration. |
+| G | Qwen3 Transformer operations | Implemented: reusable native operations and one standalone decoder layer, checked against pinned HF reference fixtures using synthetic weights. No official checkpoint or full model inference. |
+| H | Real CPU inference with an official checkpoint | Next; no official model available in the workspace, so compatibility/full-model validation remains pending |
 | I | AVX2/FMA kernels and comparison | Initial contiguous F32 `matmul`/`linear` dispatch and scalar parity tests implemented; broader kernels and model-level comparison remain |
 | J | KV cache, allocator integration, Q8 then Q4 | Not started |
 | K | Streaming, cancellation, full C ABI | Not started |
 | L | Native provider integration; remove legacy inference routes | Not started; deferred until the native engine can generate tokens |
 | M | Optional custom CUDA kernels | Not started |
-| N | Full tests and reproducible benchmarks | Five native test suites and an optional synthetic matrix-kernel microbenchmark exist; no real-model integration or inference benchmark |
-| O | Final implementation docs | Foundation and status docs updated; final inference docs/results remain pending |
+| N | Full tests and reproducible benchmarks | Eleven native CTest suites preserve the original five and Stage F tokenizer checks, and add Stage G tensor/reference/API/decoder tests; optional matrix/tokenizer microbenchmarks exist, but no Stage G model benchmark ran |
+| O | Final implementation docs | Stage F tokenizer/template and Stage G Transformer/attention/numerical-validation, build, memory, architecture, and inference docs are present |
 
 ## Important sequencing decision
 
-The current Python app still contains its legacy Ollama/Transformers code. It has **not** been switched to the new library in this milestone: doing so would either break chat or produce a fake response because the native library does not load a model or generate tokens yet. Stage L must remove those paths after a real native model pipeline exists, with explicit missing-model errors and no fallback to another inference engine. This is an acknowledged incomplete requirement, not a claim of compliance.
+The current Python app still contains its legacy Ollama/Transformers code. It has **not** been switched to the new library: the native runtime still has no full inference-ready model, logits, or token-generation pipeline. Wiring the partial Stage G layer into chat would either break chat or produce an incomplete/fake response. Stage L must remove those paths only after a real native model pipeline exists, with explicit missing-model errors and no fallback to another inference engine. This remains an acknowledged incomplete requirement, not a claim of compliance.
+
+## Stage F implementation update — 2026-12-11
+
+Stage F is now implemented on top of the C++20 native foundation. The tokenizer is limited to `Qwen/Qwen3-0.6B` revision `c1899de289a04d12100db370d81485cdf75e47ca`. It validates all four tokenizer files by pinned size and SHA-256, parses the actual NFC + Split/ByteLevel + BPE graph, checks the full vocab and merge rank cross-file parity, and preserves the 26 added-token metadata records. Unicode 14.0 tables are generated and checked in; no third-party tokenizer/Unicode runtime is linked. The chat renderer matches the pinned template's text, thinking, and tool branches without interpreting Jinja.
+
+Assets reside under ignored `models/qwen3/tokenizer/` and are not part of Git. `tools/download_qwen3_tokenizer.py` downloads only the fixed revision, validates checksums/sizes, and has standard-library-only unit coverage. The golden fixture records the official asset revision/hashes and was independently generated using the Transformers 4.52.4 **slow** `Qwen2Tokenizer` path for token IDs/decoding plus Transformers' Jinja renderer for full prompt strings. The tokenizer implementation is not involved in generating those expected values. Note that the provided resolver ETags were available for three of the four files; the supplied `tokenizer.json` is pinned locally by SHA-256 and cross-checked structurally/semantically against the other files.
+
+The five original native test suites remain registered. At the Stage F milestone, the CMake test set had seven suites: the original five, `jarvis_tokenizer_tests`, and `jarvis_qwen3_tokenizer_integration_tests`. With `JARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=ON`, Stage F's Release and Debug configurations both passed 7/7 against the actual local assets. The optional tokenizer benchmark also loads these actual files; its one-host raw observations and explicit no-comparison caveat are in `BENCHMARKS.md`. Stage G added four suites, bringing the current total to eleven.
+
+The Stage F update above did not implement Stage G, load official model weights, expose a new C ABI, connect the tokenizer to Python/application code, generate text, or change `model_loaded` from `false`. The current Stage G status is recorded below; official checkpoint compatibility and inference benchmarks remain unverified.
+
+## Stage G implementation update — 2026-12-11
+
+Stage G adds native C++20 tensor operations and an independently callable single Qwen3 decoder layer using the existing Tensor Engine, validated `Qwen3Config`, and borrowed `Qwen3Weights`. A checked-in deterministic fixture records Transformers 4.52.4 at revision `51f94ea06d19a6308c61bbb4dc97c40aabd12bad`, PyTorch 2.6.0+cu124 on CPU, source-file hashes, and F32 absolute/relative tolerances of 2e-5. C++ compares operation intermediates and complete one-layer outputs for synthetic F32 and BF16 weights. The fixture is not an official checkpoint.
+
+The Stage G tests are offline and preserve Stage F's tokenizer suites. No official Qwen3-0.6B weights/config, full 28-layer run, generation, KV cache, native application integration, or Stage G performance benchmark has been performed. C ABI v1 is unchanged and runtime status remains `model_loaded: false`. See `TRANSFORMER.md`, `ATTENTION.md`, `NUMERICAL_VALIDATION.md`, `MEMORY.md`, and `INFERENCE.md` for implementation and Stage H follow-up.

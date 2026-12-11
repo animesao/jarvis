@@ -30,10 +30,15 @@ struct JARVIS_NATIVE_API Qwen3Config final {
     std::size_t vocab_size{0};
     double rms_norm_eps{0.0};
     double rope_theta{0.0};
+    double partial_rotary_factor{1.0};
+    double attention_dropout{0.0};
     std::size_t max_position_embeddings{0};
     std::string hidden_act;
     bool tie_word_embeddings{false};
     bool attention_bias{false};
+    bool use_sliding_window{false};
+    // Stage G supports only the default, unscaled RoPE profile.
+    std::string rope_scaling_type{"default"};
 
     [[nodiscard]] static Qwen3Config from_file(const std::filesystem::path& path);
     [[nodiscard]] static Qwen3Config parse(

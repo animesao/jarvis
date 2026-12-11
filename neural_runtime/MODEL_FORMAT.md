@@ -13,7 +13,7 @@ The reader currently:
 - Rejects duplicate JSON keys, invalid UTF-8/escapes, malformed or over-deep JSON, truncated files, oversized headers, and configured tensor-count overflow.
 - Returns read-only zero-copy `std::span<const std::byte>` slices. A returned tensor view owns the mapping independently from the `SafetensorsFile` reader.
 
-The file format has no built-in tensor checksum. Structural checks are performed, but this reader does not calculate a separate hash. Read-only mmap bytes are not charged to `MemoryManager`; copying a tensor into owned storage does use the manager's budget, but those copies are not connected to inference.
+The file format has no built-in tensor checksum. Structural checks are performed, but this reader does not calculate a separate hash. Read-only mmap bytes are not charged to `MemoryManager`; copying a tensor into owned storage uses the manager's budget, and Stage G's one-layer decoder borrows those materialized weights.
 
 ## Qwen3 config reader — implemented subset
 
@@ -21,7 +21,7 @@ The file format has no built-in tensor checksum. Structural checks are performed
 
 Validation checks the Qwen3 causal-LM architecture, nonzero dimensions, GQA head divisibility, finite positive epsilon/theta, supported `silu` activation, and the initial profile's no-attention-bias constraint. Projection widths are derived from config values (`num_attention_heads * head_dim` and `num_key_value_heads * head_dim`); `hidden_size == num_attention_heads * head_dim` is deliberately **not** assumed. `head_dim` and `attention_bias` are required rather than silently inferred/defaulted.
 
-The config file limit is 16 MiB. Unknown config fields are ignored; tokenizer configuration, special tokens, RoPE scaling/sliding-window variants, full config schema, and checkpoint compatibility are not validated by this parser alone.
+The config file limit is 16 MiB. Unknown config fields are ignored; tokenizer configuration, special tokens, the full config schema, model revision identity, and checkpoint compatibility are not validated by this parser alone. Stage G explicitly accepts only full-head default unscaled RoPE and non-sliding causal attention; unsupported partial-RoPE, scaling, and sliding-window values are rejected.
 
 ## Qwen3 checkpoint metadata validator — implemented subset
 
@@ -36,19 +36,18 @@ The validator currently:
 - Allows an omitted `lm_head.weight` when `tie_word_embeddings` is true; if a tied head is explicitly stored, requires matching shape, dtype, and bytes to the embedding weight.
 - Exposes `contains()`, metadata, shard paths, and lifetime-safe tensor byte views for validated weights.
 
-Only `F32` and `BF16` are accepted because the underlying Safetensors reader supports only those dtypes. The validator assumes the standard Qwen3 `Qwen3ForCausalLM` parameter layout and rejects extra tensor names; tokenizer files, model revision identity, RoPE scaling/sliding-window variants, and architecture revisions are not yet validated. No official Qwen3 config or checkpoint is present in the workspace, so tests use small synthetic files and do not establish real-checkpoint compatibility.
+Only `F32` and `BF16` are accepted because the underlying Safetensors reader supports only those dtypes. The validator assumes the standard Qwen3 `Qwen3ForCausalLM` parameter layout and rejects extra tensor names; tokenizer files, model revision identity, and architecture revisions are not validated. Config parsing rejects unsupported RoPE/sliding-window profiles but does not validate the complete Hugging Face config schema. No official Qwen3 config or checkpoint is present in the workspace, so tests use small synthetic files and do not establish real-checkpoint compatibility.
 
 ## Owning weight materialization — implemented subset
 
 `SafetensorsTensor::to_tensor()` copies one validated F32/BF16 little-endian payload into a 64-byte-aligned `Tensor`, preserving its dtype and converting byte order on big-endian hosts. `Qwen3Weights::load()` materializes a validated single-file or sharded `Qwen3Checkpoint` into an owning tensor map under one shared `MemoryManager` budget. When embeddings are tied, `lm_head.weight` aliases the embedding storage instead of consuming another allocation. `materialized_bytes()` reports owned tensor bytes, and a failed budget allocation releases any partial materialization during stack unwinding.
 
-This is still only a weight container: it does not perform embeddings, model lifecycle/unload, or a forward pass. Mapped source-file bytes are outside the manager's accounting.
+Stage G's standalone `Qwen3DecoderLayer` now consumes these weights by reference for one layer, so it does not rematerialize or copy the full checkpoint. The separately exposed embedding lookup is not yet joined to a top-level model pipeline. Mapped source-file bytes are outside the manager's accounting.
 
 ## Not yet implemented
 
-- Reading/tokenizer config and validating tokenizer vocab, merges, added/special tokens, and chat template.
-- Executing a forward pass or managing an inference-ready model lifecycle.
-- Verifying an official Qwen3-0.6B revision or running a real-checkpoint integration test.
+- Verifying an official Qwen3-0.6B revision or running a real-checkpoint integration test. Current checkpoint and decoder tests use synthetic files and weights.
+- Executing all configured layers, final normalization/LM head, generation, or managing a loaded inference-model lifecycle.
 - Safetensors dtypes beyond F32/BF16, weight conversion, and JRM.
 
 The shared parser accepts integer and finite decimal/exponent JSON numbers; Safetensors shape/offset fields and index `metadata.total_size` are required to be unsigned integers, and Safetensors metadata values must be strings. Synthetic valid/corrupt fixtures pass, but no real-model integration test has run.

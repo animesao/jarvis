@@ -13,16 +13,28 @@ namespace jarvis::tensor::ops {
 [[nodiscard]] JARVIS_NATIVE_API Tensor matmul_reference(
     const Tensor& lhs, const Tensor& rhs);
 
-// Linear projection with row-major weight [out_features, in_features] and
-// input [in_features] or [rows, in_features]. The returned shape is [out] or
-// [rows, out]. Contiguous F32 inputs may use AVX2/FMA; all other cases use the
-// scalar reference path.
+// Linear projection with row-major weight [out_features, in_features] and an
+// input of rank >= 1 whose last dimension is in_features. All leading
+// dimensions are preserved; e.g. [B,S,In] -> [B,S,Out]. F32 activations and
+// F32/BF16 weights produce F32 outputs. Contiguous F32 inputs/weights may use
+// AVX2/FMA; other layouts and BF16 weights use the stride-aware scalar path.
 [[nodiscard]] JARVIS_NATIVE_API Tensor linear(
     const Tensor& weight, const Tensor& input);
 [[nodiscard]] JARVIS_NATIVE_API Tensor linear_reference(
     const Tensor& weight, const Tensor& input);
+
+// Token IDs are represented by an F32 rank-2 Tensor because the existing
+// Tensor engine has no integer dtype; every value must be finite, integral,
+// non-negative and less than the embedding vocabulary size. Embedding weights
+// are [vocab, hidden] in F32 or BF16; output is F32 [B,S,hidden].
+[[nodiscard]] JARVIS_NATIVE_API Tensor embedding_lookup(
+    const Tensor& embedding_weight, const Tensor& token_ids);
+
 [[nodiscard]] JARVIS_NATIVE_API Tensor add(const Tensor& lhs, const Tensor& rhs);
+[[nodiscard]] JARVIS_NATIVE_API Tensor residual_add(const Tensor& lhs, const Tensor& rhs);
 [[nodiscard]] JARVIS_NATIVE_API Tensor multiply(const Tensor& lhs, const Tensor& rhs);
+// Always materializes a fresh contiguous tensor, preserving the input dtype.
+[[nodiscard]] JARVIS_NATIVE_API Tensor contiguous_copy(const Tensor& input);
 [[nodiscard]] JARVIS_NATIVE_API Tensor scale(const Tensor& input, float factor);
 [[nodiscard]] JARVIS_NATIVE_API Tensor silu(const Tensor& input);
 [[nodiscard]] JARVIS_NATIVE_API Tensor rms_norm(const Tensor& input, const Tensor& weight, float epsilon);
