@@ -48,10 +48,12 @@ class Qwen3CheckpointIntakeTests(unittest.TestCase):
             pin.weight_sha256,
             "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
         )
-        application = json.loads((intake.REPOSITORY_ROOT / "config.json").read_text())
+        application = json.loads(
+            (intake.REPOSITORY_ROOT / "config.json").read_text(encoding="utf-8")
+        )
         self.assertEqual(application["native_model_id"], pin.model_id)
         self.assertEqual(application["native_model_path"], "")
-        manifest = json.loads(pin.manifest_path.read_text())
+        manifest = json.loads(pin.manifest_path.read_text(encoding="utf-8"))
         self.assertFalse(manifest["evidence"]["canonical_revision_tree_verified"])
         self.assertFalse(
             manifest["evidence"]["weight_digest_verified_against_canonical_source"]
@@ -134,7 +136,7 @@ class Qwen3CheckpointIntakeTests(unittest.TestCase):
                 encoding="utf-8",
             )
             lock_path = intake.REPOSITORY_ROOT / "neural_runtime/qwen3_checkpoint_artifacts.json"
-            lock = json.loads(lock_path.read_text())
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
             lock["evidence"]["official_qwen3_0_6b_checkpoint_validated"] = True
             (root / "checkpoint-lock.json").write_text(json.dumps(lock), encoding="utf-8")
 
