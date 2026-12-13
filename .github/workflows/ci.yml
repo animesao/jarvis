@@ -32,7 +32,22 @@ jobs:
         run: python -m compileall -q agent_tools.py brain.py setup_assets.py desktop webapp tools tests
 
       - name: Run Python tests
+        if: runner.os != 'Windows'
         run: python -m unittest discover -s tests -v
+
+      - name: Run Python tests with Windows failure details
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $output = python -m unittest discover -s tests -v 2>&1
+          $exitCode = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host "$_" }
+          if ($exitCode -ne 0) {
+            $details = ($output | Select-Object -Last 40) -join " | "
+            $details = $details.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=Windows Python tests::$details"
+            exit $exitCode
+          }
 
       - name: Build pinned PortAudio DLL for the Windows desktop bundle
         if: runner.os == 'Windows'
