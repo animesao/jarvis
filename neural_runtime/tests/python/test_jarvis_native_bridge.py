@@ -130,12 +130,32 @@ class NativeBridgeTests(unittest.TestCase):
 
         model = self.runtime.load_model(self.model_dir)
         self.assertTrue(self.runtime.status["model_loaded"])
+        self.assertFalse(self.runtime.status["tokenizer_assets_provenance_verified"])
+        self.assertFalse(self.runtime.status["official_checkpoint_validated"])
+        self.assertFalse(self.runtime.status["text_generation_ready"])
         self.assertEqual(model.status["state"], "ready")
+        self.assertFalse(model.status["production_model_validated"])
+        self.assertFalse(model.status["tokenizer_assets_provenance_verified"])
+        self.assertFalse(model.status["text_generation_ready"])
         self.assertEqual(model.config.hidden_size, 4)
         self.assertEqual(model.config.num_hidden_layers, 1)
         self.assertEqual(model.config.vocab_size, 5)
         with self.assertRaises(NativeModelAlreadyLoadedError):
             self.runtime.load_model(self.model_dir)
+
+    def test_trust_flags_are_closed_for_a_fresh_runtime(self) -> None:
+        self.runtime.close()
+        restarted_runtime = ExperimentalNativeRuntime()
+        self.addCleanup(restarted_runtime.close)
+
+        capabilities = restarted_runtime.capabilities
+        self.assertFalse(capabilities["tokenizer_assets_provenance_verified"])
+        self.assertFalse(capabilities["official_qwen3_0_6b_checkpoint_validated"])
+        self.assertFalse(
+            restarted_runtime.status["tokenizer_assets_provenance_verified"]
+        )
+        self.assertFalse(restarted_runtime.status["official_checkpoint_validated"])
+        self.assertFalse(restarted_runtime.status["text_generation_ready"])
 
     def test_pinned_tokenizer_chat_and_synthetic_text_streaming(self) -> None:
         asset_directory = os.environ.get("JARVIS_QWEN3_TOKENIZER_ASSET_DIR")
@@ -161,6 +181,10 @@ class NativeBridgeTests(unittest.TestCase):
 
         tokenizer = self.runtime.load_tokenizer(asset_directory)
         self.addCleanup(tokenizer.close)
+        self.assertTrue(self.runtime.status["tokenizer_ready"])
+        self.assertFalse(self.runtime.status["tokenizer_assets_provenance_verified"])
+        self.assertFalse(self.runtime.status["official_checkpoint_validated"])
+        self.assertFalse(self.runtime.status["text_generation_ready"])
         info = tokenizer.info
         self.assertEqual(info["base_vocab_size"], 151643)
         self.assertEqual(info["vocab_size"], 151669)

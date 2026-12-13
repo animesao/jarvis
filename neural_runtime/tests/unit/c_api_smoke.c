@@ -34,7 +34,9 @@ int main(void) {
         strstr(capabilities, "\"concurrent_independent_sessions\":true") == NULL ||
         strstr(capabilities, "\"text_generation\":false") == NULL ||
         strstr(capabilities,
-               "\"tokenizer_assets_provenance_verified\":false") == NULL) {
+               "\"tokenizer_assets_provenance_verified\":false") == NULL ||
+        strstr(capabilities,
+               "\"official_qwen3_0_6b_checkpoint_validated\":false") == NULL) {
         fprintf(stderr, "capability query did not report the implemented boundary\n");
         return 1;
     }
@@ -53,6 +55,8 @@ int main(void) {
     if (strstr(status, "\"backend\":\"scalar\"") == NULL ||
         strstr(status, "\"model_loaded\":false") == NULL ||
         strstr(status, "\"tokenizer_assets_provenance_verified\":false") == NULL ||
+        strstr(status, "\"official_checkpoint_validated\":false") == NULL ||
+        strstr(status, "\"text_generation_ready\":false") == NULL ||
         required == 0) {
         fprintf(stderr, "runtime status does not report the implemented state\n");
         jarvis_runtime_destroy(runtime);

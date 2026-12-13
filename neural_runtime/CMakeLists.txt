@@ -80,6 +80,15 @@ set_target_properties(jarvis_native PROPERTIES
     SOVERSION 0
 )
 
+# Optional offline intake tool: opens config.json and validates the exact
+# single-file snapshot with the native structural checkpoint loader. It never
+# authenticates provenance, materializes weights, or runs inference.
+add_executable(jarvis_qwen3_checkpoint_validate EXCLUDE_FROM_ALL
+    tools/qwen3_checkpoint_validate.cpp)
+target_link_libraries(jarvis_qwen3_checkpoint_validate PRIVATE Jarvis::Native)
+target_compile_features(jarvis_qwen3_checkpoint_validate PRIVATE cxx_std_20)
+set_target_properties(jarvis_qwen3_checkpoint_validate PROPERTIES CXX_EXTENSIONS OFF)
+
 if(MSVC)
     target_compile_options(jarvis_native PRIVATE /W4 /permissive- /EHsc)
 else()
@@ -136,6 +145,12 @@ if(JARVIS_BUILD_TESTS)
                 "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/.."
                 ${Python3_EXECUTABLE} -m unittest discover
                 -s ${CMAKE_CURRENT_SOURCE_DIR}/tests/python -p test_*.py)
+        add_test(NAME jarvis_qwen3_checkpoint_intake_tests
+            COMMAND ${CMAKE_COMMAND} -E env
+                "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/.."
+                ${Python3_EXECUTABLE} -m unittest discover
+                -s ${CMAKE_CURRENT_SOURCE_DIR}/../tests
+                -p test_qwen3_checkpoint_intake.py)
     endif()
 
     add_executable(jarvis_tokenizer_tests tests/unit/tokenizer_tests.cpp)

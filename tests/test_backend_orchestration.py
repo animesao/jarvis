@@ -316,6 +316,42 @@ class BackendOrchestrationTests(unittest.TestCase):
             )
             self.assertFalse(status.text_generation_ready)
 
+    def test_native_text_readiness_requires_official_checkpoint_validation(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "checkpoint"
+            checkpoint.mkdir()
+            (checkpoint / "config.json").write_text(
+                json.dumps({"model_type": "qwen3"}), encoding="utf-8"
+            )
+            (checkpoint / "model.safetensors").write_bytes(b"test-only fixture")
+            factory = NativeFactory()
+            adapter = NativeBackendAdapter(
+                {"native_model_path": str(checkpoint)}, runtime_factory=factory
+            )
+            self.addCleanup(adapter.close)
+            adapter.initialize()
+            adapter._capabilities.update(
+                {
+                    "tokenizer_integration": True,
+                    "text_generation_api": True,
+                    "text_generation": True,
+                    "tokenizer_assets_provenance_verified": True,
+                    "official_qwen3_0_6b_checkpoint_validated": False,
+                }
+            )
+            adapter.generate_token_ids([1], 0)
+            factory.runtimes[0].status["tokenizer_ready"] = True
+
+            status = adapter.status()
+            self.assertTrue(
+                status.capabilities["tokenizer_assets_provenance_verified"]
+            )
+            self.assertFalse(status.capabilities["official_checkpoint_validated"])
+            self.assertFalse(status.text_generation_ready)
+            self.assertFalse(status.model_ready)
+
     def test_missing_checkpoint_is_distinct_from_missing_model_configuration(
         self,
     ) -> None:

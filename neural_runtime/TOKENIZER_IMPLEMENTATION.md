@@ -18,16 +18,29 @@ The inspected tokenizer graph is not inferred from a generic BPE preset: its nor
 
 Use `tools/download_qwen3_tokenizer.py` to fetch the four source files into `models/qwen3/tokenizer/`. That path is ignored by Git, so model assets never enter the patchset. The downloader is pinned to the revision above and streams to `.part`, enforces a maximum size, verifies exact size and SHA-256, then atomically renames the file. `--verify-only` performs no network access; `--force` redownloads verified files.
 
-| File | Pinned bytes | SHA-256 |
-|---|---:|---|
-| `tokenizer.json` | 11,422,654 | `aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4` |
-| `tokenizer_config.json` | 9,732 | `d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101` |
-| `vocab.json` | 2,776,833 | `ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910` |
-| `merges.txt` | 1,671,853 | `8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5` |
+| File | Local bytes | Local SHA-256 | Local Git blob SHA-1 |
+|---|---:|---|---|
+| `tokenizer.json` | 11,422,654 | `aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4` | `949e1ec83f61520a25c75426edc4a43acc36f29a` |
+| `tokenizer_config.json` | 9,732 | `d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101` | `417d038a63fa3de29cfde265caedae14d1a58d92` |
+| `vocab.json` | 2,776,833 | `ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910` | `4783fe10ac3adce15ac8f358ef5462739852c569` |
+| `merges.txt` | 1,671,853 | `8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5` | `31349551d90c7606f325fe0f11bbb8bd5fa0d7c7` |
 
 The loader has independent upper bounds (16 MiB, 1 MiB, 4 MiB, and 2 MiB respectively), checks the exact pinned sizes and SHA-256 values before parsing, then rejects unsupported JSON structure, BPE settings, special-token policy, vocabulary IDs, metadata, or merge ordering with `TokenizerError` and a typed error code. It cross-checks `tokenizer.json`'s embedded vocabulary with `vocab.json`, the ordered merge array with `merges.txt`, and the added-token metadata with `tokenizer_config.json`. The offline loader has no network behavior.
 
-Provenance note: the assets were supplied for the pinned Hugging Face revision. The available resolver ETags matched the Git blob IDs for `tokenizer_config.json`, `vocab.json`, and `merges.txt`; the supplied `tokenizer.json` had no separate ETag in the provided URL. Its locally recorded SHA-256 is pinned by this implementation, and its embedded vocab, merge ranks, added tokens, and graph were cross-checked against the other three snapshot files. This is integrity/consistency validation, not independent provenance verification: the `tokenizer.json` file has not yet been independently matched to the immutable upstream revision. No model weight/checkpoint files are bundled or implied by this tokenizer verification.
+H5.2 identity/provenance note: the table records measurements of the four local files at `/tmp/arena-coding-uploads`. Git blob IDs were calculated from the required Git object bytes (`blob <decimal-size>\0<file-bytes>`) and independently cross-checked against `git hash-object`; these are local content identities only. The three non-`tokenizer.json` blob IDs coincide with user-supplied mirror identifiers, which is corroboration only. The local `tokenizer.json` size and SHA-256 also match the supplied expected values, but neither that match nor cross-file tokenizer consistency establishes upstream origin. The canonical Hugging Face commit tree could not be independently queried in this environment; **none** of the four local blob IDs has been verified against the canonical tree at `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca`. Therefore `tokenizer_assets_provenance_verified=false` remains unchanged. No model weight/checkpoint files are bundled or implied by this tokenizer verification.
+
+## Four-property trust assessment (H5.2 status)
+
+These are separate gates; a pass in one column does not satisfy another. The offline verifier was run as `python3 tools/download_qwen3_tokenizer.py --verify-only --output-dir /tmp/arena-coding-uploads` and checked all four files without network access.
+
+| Property | H5.1 result | Evidence and limit |
+| --- | --- | --- |
+| Local integrity | **Established against the checked-in manifest** | All four local files match the recorded byte sizes and SHA-256 values. This proves equality to the repository's manifest, not that the manifest itself came from an independent upstream source. |
+| Compatibility with pinned tokenizer configuration | **Validated by current native tests** | The loader checks sizes, hashes, tokenizer graph/config, special-token metadata, and vocab/merge parity. Strict-asset Debug and Release CTest included the asset-backed tokenizer suite. |
+| Independent reference-golden correctness | **Validated by current native tests** | C++ tests matched checked-in expected IDs/decodes and complete Jinja-rendered prompt bytes generated with the separate Transformers 4.52.4 slow `Qwen2Tokenizer`/Jinja path. This compares behavior to an independent implementation; because the fixture records local snapshot hashes, it does not authenticate those source bytes. |
+| Immutable-upstream provenance | **Not established; `tokenizer_assets_provenance_verified=false`** | H5.2 computed the correct local Git blob IDs for all four files, but could not compare them with the canonical commit tree. Three IDs coincide with supplied mirror IDs; this is corroboration only. No local size, SHA-256, Git object ID, config check, or reference test independently proves upstream provenance. |
+
+To close the last gate, preserve an authoritative record tying **each exact path** to `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca`, including immutable revision/tree identity and a trustworthy per-file byte identity for all four assets. Then independently compare each local file's bytes with those identities (or with a separately obtained, independently authenticated copy). In particular, obtain an independent `tokenizer.json` body or digest tied to that exact revision; its locally calculated SHA-256 and cross-file consistency are insufficient. Resolver ETags/Git blob IDs must not be relabeled as SHA-256 unless their semantics are explicitly established. Until that evidence is reviewed and a separate code change updates the gate, the provenance flag remains false.
 
 ## Unicode, pre-tokenization, and BPE
 

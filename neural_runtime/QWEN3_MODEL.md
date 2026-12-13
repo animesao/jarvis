@@ -66,6 +66,46 @@ The C API keeps runtime ABI v1 and adds inference API v1, queried independently.
 
 `neural_runtime/bridge.py` provides `ExperimentalNativeRuntime`, `Qwen3Model`, and `Qwen3Session` using only the Python standard library. It accepts an explicit shared-library path, otherwise checks `JARVIS_NATIVE_LIBRARY` and the platform library search path; it maps C statuses to typed exceptions and returns logits as a read-only memoryview over Python-owned storage. It accepts/returns token IDs only. H3's `NativeBackendAdapter` wraps the bridge when `backend: "native"` is selected; the adapter does not call the Stage F tokenizer or decode strings, and the existing Python application backend remains the default. Session mutation is serialized; callers must not destroy a native handle concurrently with an operation on that same handle. Runtime status/error and model loading have their documented thread-safety boundaries in [`API.md`](API.md). Application selection and current text-generation limitations are described in [`../docs/BACKENDS.md`](../docs/BACKENDS.md) and [`APPLICATION_INTEGRATION.md`](APPLICATION_INTEGRATION.md).
 
+## H5.2 official-checkpoint artifact pin and intake gate
+
+The application root `config.json` still names `native_model_id: "Qwen/Qwen3-0.6B"` and leaves `native_model_path` empty. It now points to the separate checked-in `qwen3_checkpoint_artifacts.json` intake lock. That lock explicitly identifies the checkpoint source as `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca`; this is a **checkpoint-specific** pin recorded by H5.2, not an inference from the tokenizer downloader's revision. It declares the expected official snapshot layout as exactly `config.json` plus one `model.safetensors` (no index or shards), with a weight size of 1,503,300,328 bytes and expected SHA-256 `f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b`. The expected digest was supplied as task metadata; it was not independently confirmed against canonical upstream evidence here. The lock explicitly leaves canonical-tree verification, upstream digest confirmation, and official-checkpoint validation false.
+
+`models/qwen3/checkpoint/` is absent in this workspace: neither checkpoint `config.json` nor weights are available. Therefore no official bytes, config provenance, Safetensors metadata, tensor shapes/dtypes, weight materialization, real-model load, or inference were validated. The expected single-file layout above is the intake contract; do not create shard/index files or substitute another source. The general runtime loader still supports sharded checkpoints for other uses, but the official artifact-intake validator deliberately requires the declared two-file snapshot.
+
+The offline checks are deliberately separate:
+
+- `python3 tools/verify_qwen3_checkpoint.py --checkpoint-dir models/qwen3/checkpoint` checks exact local filenames, rejects links/extras/indexes/shards, parses the model config's Qwen3/CausalLM identity fields, and streams the weight file to compare its byte size and SHA-256 with the declared lock. It never downloads or writes files. A pass means only that local bytes match the checked-in expected values; it cannot establish canonical provenance and always reports `official_qwen3_0_6b_checkpoint_validated=false`.
+- Build `jarvis_qwen3_checkpoint_validate` and run it on the same directory to exercise `Qwen3Checkpoint::open` against the actual config/Safetensors file. This checks supported Qwen3 configuration, tensor names/shapes, file bounds, tied embeddings, and the native reader's supported F32/BF16 metadata. It does not materialize model weights, run inference, authenticate provenance, claim CPU/GPU BF16 execution support, or change either trust gate. The output is explicit that official validation remains false.
+
+On a trusted machine with access to the canonical Hugging Face repository, the exact acquisition commands are:
+
+```sh
+set -euo pipefail
+python -m pip install --upgrade huggingface_hub
+download_dir="$(mktemp -d)"
+trap 'rm -rf -- "$download_dir"' EXIT
+hf download Qwen/Qwen3-0.6B config.json model.safetensors \
+  --revision c1899de289a04d12100db370d81485cdf75e47ca \
+  --local-dir "$download_dir"
+if [ -e models/qwen3/checkpoint ]; then
+  echo "Refusing to overwrite existing models/qwen3/checkpoint" >&2
+  exit 1
+fi
+mkdir -p models/qwen3/checkpoint
+cp -L "$download_dir/config.json" models/qwen3/checkpoint/config.json
+cp -L "$download_dir/model.safetensors" models/qwen3/checkpoint/model.safetensors
+
+python3 tools/verify_qwen3_checkpoint.py \
+  --checkpoint-dir models/qwen3/checkpoint
+cmake -S neural_runtime -B neural_runtime/build -DCMAKE_BUILD_TYPE=Release
+cmake --build neural_runtime/build --target jarvis_qwen3_checkpoint_validate --parallel
+neural_runtime/build/jarvis_qwen3_checkpoint_validate models/qwen3/checkpoint
+```
+
+The approved acquisition host must independently preserve canonical revision/tree evidence and trustworthy upstream identities for **both** `config.json` and the weight file. The checked-in expected weight digest alone, a local hash match, a successful structural open, or a local artifact lock cannot replace that evidence. Compare it with the canonical commit tree before treating the artifacts as official. After those checks, real-weight loading and numerical/resource validation are still separate acceptance work; loading is not successful inference.
+
+The two production trust claims remain independent and fail-closed: local tokenizer integrity/goldens do not establish immutable tokenizer provenance, and a locally matching or shape-valid checkpoint does not establish official checkpoint identity. The native capability/status constants continue to return `tokenizer_assets_provenance_verified=false` and `official_qwen3_0_6b_checkpoint_validated=false`; a fresh runtime has no on-disk trust cache to restore. The artifact lock and both intake tools are incapable of promoting these flags. See [`TOKENIZER_IMPLEMENTATION.md`](TOKENIZER_IMPLEMENTATION.md) for the per-file tokenizer audit and [`INFERENCE.md`](INFERENCE.md) for remaining production gates.
+
 ## Synthetic validation and limits
 
 The offline `jarvis_qwen3_model_tests` creates a shape-valid two-layer Safetensors checkpoint under a temporary directory and deletes it on test exit. Deterministic synthetic values exercise GQA (`NQ=2`, `NKV=1`), RoPE, causal masking, input/per-head/post/final normalization, SwiGLU, tied and untied heads, F32, BF16, mixed F32/BF16, full and chunked cached forward, one-token decoding, reset, greedy generation, context/token validation, and failed-forward cache transactionality. The logits are also compared with a separate scalar C++ reference that does not call the production tensor/model operations; generation is checked against full-context reference recomputation. The reference comparison uses `abs(actual-expected) <= 2e-5 + 2e-5*abs(expected)`.
