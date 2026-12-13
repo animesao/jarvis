@@ -112,7 +112,7 @@
   </svg>
   <div>
     <h1>J.A.R.V.I.S.</h1>
-    <div class="sub">ЛОКАЛЬНЫЙ АССИСТЕНТ · SMOLLM2-135M</div>
+    <div class="sub">ЛОКАЛЬНЫЙ АССИСТЕНТ · RU/EN</div>
   </div>
   <div class="spacer"></div>
   <div class="status load" id="status">ИНИЦИАЛИЗАЦИЯ…</div>
@@ -129,7 +129,7 @@
     <input id="inp" type="text" placeholder="Обратитесь к Джарвису…" autocomplete="off">
     <button class="send" id="send">ОТПРАВИТЬ</button>
   </div>
-  <div class="hint">ENTER — отправить · модель работает локально, ничего не уходит в интернет</div>
+  <div class="hint" id="hint">ENTER — отправить · поиск, чтение страниц и погода используют интернет</div>
 </footer>
 
 <script>
@@ -141,6 +141,8 @@ const statusEl = document.getElementById('status');
 let language = 'ru';
 let busy = false;
 const messages = [];
+const conversationId = window.crypto?.randomUUID?.() ||
+  ('web-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
 
 function addMsg(role, text){
   const div = document.createElement('div');
@@ -172,25 +174,29 @@ async function ask(){
   const text = inp.value.trim();
   if (!text) return;
   busy = true; send.disabled = true; inp.value = '';
-  messages.push({role:'user', content:text});
+  const userMessage = {role:'user', content:text};
+  const requestMessages = messages.concat([userMessage]);
   addMsg('user', text);
   const typing = addTyping();
   try{
     const r = await fetch('/api/chat', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({messages, language})
+      body: JSON.stringify({messages:requestMessages, language, conversation_id:conversationId})
     });
     const data = await r.json();
+    if (!r.ok || typeof data.reply !== 'string'){
+      throw new Error(data.error || 'Запрос не выполнен');
+    }
+    messages.push(userMessage, {role:'assistant', content:data.reply});
     typing.remove();
-    const reply = data.reply || ('⚠ ' + (data.error || 'нет ответа'));
-    messages.push({role:'assistant', content:reply});
-    addMsg('assistant', reply);
+    addMsg('assistant', data.reply);
   }catch(e){
     typing.remove();
-    addMsg('assistant', '⚠ Ошибка связи: ' + e);
+    addMsg('assistant', '⚠ ' + (e.message || 'Ошибка связи'));
+  }finally{
+    busy = false; send.disabled = false; inp.focus();
   }
-  busy = false; send.disabled = false; inp.focus();
 }
 
 send.onclick = ask;
@@ -201,6 +207,9 @@ function setLang(l){
   document.getElementById('btn-ru').classList.toggle('on', l === 'ru');
   document.getElementById('btn-en').classList.toggle('on', l === 'en');
   inp.placeholder = l === 'ru' ? 'Обратитесь к Джарвису…' : 'Address J.A.R.V.I.S.…';
+  document.getElementById('hint').textContent = l === 'ru'
+    ? 'ENTER — отправить · поиск, чтение страниц и погода используют интернет'
+    : 'ENTER — send · web search, page reading, and weather use the internet';
 }
 document.getElementById('btn-ru').onclick = () => setLang('ru');
 document.getElementById('btn-en').onclick = () => setLang('en');
@@ -209,26 +218,37 @@ async function health(){
   try{
     const r = await fetch('/api/health');
     const d = await r.json();
+    const backend = (d.backend_identity || d.backend || 'PYTHON').toUpperCase();
+    const state = d.backend_status?.state || d.status;
     if (d.status === 'ready'){
-      statusEl.textContent = (d.model || 'МОДЕЛЬ') + ' · ONLINE';
+      statusEl.textContent = backend + ' · ' + (d.model || 'MODEL') + ' · READY';
       statusEl.className = 'status';
+      statusEl.title = '';
     } else if (d.status === 'loading'){
-      statusEl.textContent = 'МОДЕЛЬ · ЗАГРУЗКА…';
+      statusEl.textContent = backend + ' · INITIALIZING…';
       statusEl.className = 'status load';
+      statusEl.title = d.error || '';
     } else {
-      statusEl.textContent = 'МОДЕЛЬ · ОШИБКА';
+      statusEl.textContent = backend + ' · ' + String(state || 'NOT READY').toUpperCase();
       statusEl.className = 'status err';
+      statusEl.title = d.error || '';
     }
   }catch(e){
-    statusEl.textContent = 'СЕРВЕР · OFFLINE';
+    statusEl.textContent = 'SERVER · OFFLINE';
     statusEl.className = 'status err';
   }
 }
 health(); setInterval(health, 4000);
 
+window.addEventListener('pagehide', () => {
+  const payload = new Blob([JSON.stringify({conversation_id:conversationId})],
+    {type:'application/json'});
+  if (navigator.sendBeacon) navigator.sendBeacon('/api/conversation/close', payload);
+});
+
 addMsg('assistant', language === 'ru'
-  ? 'Система онлайн. Чем могу помочь, сэр?'
-  : 'Systems online. How may I help you, sir?');
+  ? 'Слушаю вас, сэр. Чем могу помочь?'
+  : 'I am listening, sir. How can I help?');
 inp.focus();
 </script>
 </body>

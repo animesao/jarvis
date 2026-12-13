@@ -1,6 +1,11 @@
 {
   "backend": "auto",
+  "python_provider": "auto",
   "ollama_url": "http://127.0.0.1:11434",
+  "native_library": "",
+  "native_model_path": "",
+  "native_model_id": "Qwen/Qwen3-0.6B",
+  "native_memory_limit_bytes": 0,
   "model": "qwen3:0.6b",
   "hf_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
   "language": "ru",

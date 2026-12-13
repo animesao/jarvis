@@ -1,7 +1,4 @@
-"""Быстрые локальные навыки: время, дата, погода, открыть сайт.
-
-Проверяются ДО отправки в LLM — мгновенно и без галлюцинаций.
-"""
+"""Быстрые навыки Jarvis: локальные действия и read-only веб-поиск."""
 from __future__ import annotations
 
 import datetime
@@ -9,13 +6,28 @@ import re
 import urllib.request
 import webbrowser
 
+from agent_tools import AgentToolRegistry, WebToolError
 from .stt import normalize
+
+_WEB_TOOLS = AgentToolRegistry()
+_SEARCH_COMMAND = re.compile(
+    r"^\s*(?:поищи(?:те)?|найди(?:те)?|загугли(?:те)?|"
+    r"search(?:\s+(?:(?:the\s+)?web))?(?:\s+for)?|look\s+up)"
+    r"(?:\s+(.+?))?\s*$",
+    re.IGNORECASE,
+)
+_FETCH_COMMAND = re.compile(
+    r"^\s*(?:прочитай|прочти|изучи|read(?:\s+this)?|fetch)"
+    r"(?:\s+(?:страницу|page))?\s+(https?://\S+)\s*$",
+    re.IGNORECASE,
+)
 
 _WEEKDAYS_RU = [
     "понедельник", "вторник", "среда", "четверг",
     "пятница", "суббота", "воскресенье",
 ]
 
+# Opening a browser is a side effect; only these explicit aliases may open URLs.
 _SITES = {
     "youtube": "https://youtube.com", "ютуб": "https://youtube.com",
     "ютьюб": "https://youtube.com", "google": "https://google.com",
@@ -35,65 +47,123 @@ def _weather() -> str | None:
         req = urllib.request.Request(
             "https://wttr.in/?format=j1", headers={"User-Agent": "curl/8"}
         )
-        with urllib.request.urlopen(req, timeout=6) as r:
+        with urllib.request.urlopen(req, timeout=6) as response:
             import json
 
-            data = json.load(r)
-        cur = data["current_condition"][0]
+            data = json.load(response)
+        current = data["current_condition"][0]
         area = data["nearest_area"][0]["areaName"][0]["value"]
-        temp = cur["temp_C"]
-        feel = cur["FeelsLikeC"]
-        desc = cur["weatherDesc"][0]["value"]
-        wind = cur["windspeedKmph"]
         return (
-            f"Погода в {area}: {temp}°C, ощущается как {feel}°C, {desc}, ветер {wind} км/ч."
+            f"Погода в {area}: {current['temp_C']}°C, ощущается как "
+            f"{current['FeelsLikeC']}°C, {current['weatherDesc'][0]['value']}, "
+            f"ветер {current['windspeedKmph']} км/ч."
         )
     except Exception:  # noqa: BLE001
         return None
 
 
-def try_skill(text: str, lang: str = "ru") -> str | None:
-    """Возвращает ответ, если запрос — навык, иначе None (ушли в LLM)."""
-    t = normalize(text)
-    if not t:
+def _try_web_skill(text: str, lang: str, tools: AgentToolRegistry) -> str | None:
+    search = _SEARCH_COMMAND.match(text)
+    if search:
+        query = re.sub(
+            r"^(?:в интернете|в сети|онлайн)\s+", "", search.group(1) or "",
+            flags=re.IGNORECASE,
+        ).strip()
+        if not query:
+            return (
+                "Укажите, что именно искать в интернете."
+                if lang == "ru" else "Please specify a web search query."
+            )
+        try:
+            payload = tools.invoke("web_search", {"query": query, "limit": 3})
+        except WebToolError as error:
+            return (
+                f"Поиск не выполнен: {error}"
+                if lang == "ru" else "Search failed. Check your connection and try again."
+            )
+        results = payload["results"]
+        if not results:
+            return "Ничего не найдено." if lang == "ru" else "No results found."
+        lines = ["Результаты поиска:" if lang == "ru" else "Search results:"]
+        for index, result in enumerate(results, 1):
+            lines.append(f"{index}. {result['title']}")
+            if result["snippet"]:
+                lines.append(result["snippet"])
+            lines.append(result["url"])
+        return "\n".join(lines)
+
+    fetch = _FETCH_COMMAND.match(text)
+    if fetch:
+        url = fetch.group(1).rstrip(".,;!?)]}")
+        try:
+            page = tools.invoke("web_fetch", {"url": url})
+        except WebToolError as error:
+            return (
+                f"Не удалось прочитать страницу: {error}"
+                if lang == "ru" else "Could not read page. Only public HTTPS pages are supported."
+            )
+        title = page["title"] or page["url"]
+        preview = page["text"][:1200]
+        label = (
+            "Извлечённый текст (без AI-пересказа)"
+            if lang == "ru" else "Extracted text (not an AI summary)"
+        )
+        suffix = (
+            (" [текст ограничен]" if lang == "ru" else " [text truncated]")
+            if page["truncated"] else ""
+        )
+        source = f"Источник: {page['url']}" if lang == "ru" else f"Source: {page['url']}"
+        return "\n".join((title, f"{label}{suffix}: {preview}", source))
+    return None
+
+
+def try_skill(text: str, lang: str = "ru", *, tools: AgentToolRegistry | None = None) -> str | None:
+    """Return a deterministic skill response, else None so the brain handles it."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = text.strip()
+    web_tools = tools if tools is not None else _WEB_TOOLS
+    web_answer = _try_web_skill(text, lang, web_tools)
+    if web_answer is not None:
+        return web_answer
+
+    normalized = normalize(text)
+    if not normalized:
         return None
     now = datetime.datetime.now()
 
-    # ------------------------------------------------------------- время/дата
-    if re.search(r"(который час|сколько времени|текущее время|поторый час|what time|current time)", t):
+    if re.search(
+        r"(который час|сколько времени|текущее время|поторый час|what time|current time)",
+        normalized,
+    ):
         return f"Сейчас {now.strftime('%H:%M')}."
-    if re.search(r"(какое сегодня число|какая сегодня дата|который сегодня день|what.s the date)", t):
+    if re.search(
+        r"(какое сегодня число|какая сегодня дата|который сегодня день|what.s the date)",
+        normalized,
+    ):
         return f"Сегодня {now.strftime('%d.%m.%Y')}."
-    if re.search(r"(какой день недели|what day)", t):
+    if re.search(r"(какой день недели|what day)", normalized):
         if lang == "ru":
             return f"Сегодня {_WEEKDAYS_RU[now.weekday()]}."
         return f"It's {now.strftime('%A')}."
 
-    # --------------------------------------------------------------- погода
-    if re.search(r"(погод|weather|температур|дожд|снег|forecast)", t):
-        w = _weather()
-        if w:
-            return w
+    if re.search(r"(погод|weather|температур|дожд|снег|forecast)", normalized):
+        weather = _weather()
+        if weather:
+            return weather
         return "Не смог получить прогноз — проверьте интернет."
 
-    # ------------------------------------------------------ открыть сайт/прогу
-    m = re.search(r"^(открой|откройте|запусти|запусти|go to|open)\s+(.+)$", t)
-    if m:
-        target = m.group(2).strip()
-        # убираем служебные слова вроде "сайт", "мне"
+    match = re.search(r"^(открой|откройте|запусти|go to|open)\s+(.+)$", normalized)
+    if match:
+        target = match.group(2).strip()
         target = re.sub(r"^(сайт|страницу|мне|пожалуйста|please|the|site)\s+", "", target)
-        url = _SITES.get(target)
-        if not url:
-            if "." in target and " " not in target:
-                url = "https://" + target
-            elif target.replace(" ", "") in _SITES:
-                url = _SITES[target.replace(" ", "")]
+        url = _SITES.get(target) or _SITES.get(target.replace(" ", ""))
         if url:
             try:
                 webbrowser.open(url)
-                return f"Открываю {url.replace('https://', '').replace('http://', '')}."
+                return f"Открываю {url.removeprefix('https://').removeprefix('http://')}."
             except Exception:  # noqa: BLE001
                 return "Не удалось открыть браузер."
-        return None  # неизвестная цель — пусть попробует LLM
+        return None
 
     return None

@@ -1,0 +1,597 @@
+{
+  "provenance": {
+    "model": "Qwen/Qwen3-0.6B",
+    "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+    "assets": {
+      "tokenizer.json": {
+        "size": 11422654,
+        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      },
+      "tokenizer_config.json": {
+        "size": 9732,
+        "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+      },
+      "vocab.json": {
+        "size": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "merges.txt": {
+        "size": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+      }
+    },
+    "reference": {
+      "tokenizer": "Transformers Qwen2Tokenizer slow implementation",
+      "chat_template": "Transformers apply_chat_template Jinja renderer",
+      "transformers": "4.52.4",
+      "jinja2": "3.1.6",
+      "regex": "2026.12.10",
+      "python": "3.11.2",
+      "tokenizer_class": "Qwen2Tokenizer",
+      "tokenizer_is_fast": false
+    }
+  },
+  "token_vectors": [
+    {
+      "name": "empty",
+      "text": "",
+      "input_ids": [],
+      "decoded": "",
+      "decoded_skip_special": ""
+    },
+    {
+      "name": "english_hello",
+      "text": "Hello world",
+      "input_ids": [
+        9707,
+        1879
+      ],
+      "decoded": "Hello world",
+      "decoded_skip_special": "Hello world"
+    },
+    {
+      "name": "english_punctuation_contractions",
+      "text": "Don't? I'm sure we're ready.",
+      "input_ids": [
+        8002,
+        944,
+        30,
+        358,
+        2776,
+        2704,
+        582,
+        2299,
+        5527,
+        13
+      ],
+      "decoded": "Don't? I'm sure we're ready.",
+      "decoded_skip_special": "Don't? I'm sure we're ready."
+    },
+    {
+      "name": "russian",
+      "text": "Привет, мир! Это Джарвис.",
+      "input_ids": [
+        53645,
+        26991,
+        8178,
+        11,
+        137144,
+        0,
+        128868,
+        132657,
+        17273,
+        127742,
+        13
+      ],
+      "decoded": "Привет, мир! Это Джарвис.",
+      "decoded_skip_special": "Привет, мир! Это Джарвис."
+    },
+    {
+      "name": "multilingual",
+      "text": "你好，世界。 مرحبا! Καλημέρα.",
+      "input_ids": [
+        108386,
+        3837,
+        99489,
+        1773,
+        23364,
+        126860,
+        124671,
+        0,
+        7851,
+        248,
+        18945,
+        33486,
+        41424,
+        43123,
+        79431,
+        38079,
+        18945,
+        13
+      ],
+      "decoded": "你好，世界。 مرحبا! Καλημέρα.",
+      "decoded_skip_special": "你好，世界。 مرحبا! Καλημέρα."
+    },
+    {
+      "name": "whitespace_and_lines",
+      "text": "  alpha\tbeta\r\n  gamma  ",
+      "input_ids": [
+        220,
+        8287,
+        2233,
+        1915,
+        319,
+        220,
+        21619,
+        256
+      ],
+      "decoded": "  alpha\tbeta\r\n  gamma  ",
+      "decoded_skip_special": "  alpha\tbeta\r\n  gamma  "
+    },
+    {
+      "name": "unicode_whitespace",
+      "text": " a bc",
+      "input_ids": [
+        4102,
+        64,
+        378,
+        225,
+        65,
+        126,
+        227,
+        66
+      ],
+      "decoded": " a bc",
+      "decoded_skip_special": " a bc"
+    },
+    {
+      "name": "nfc_decomposed",
+      "text": "Café naïve",
+      "input_ids": [
+        34,
+        2577,
+        963,
+        94880,
+        586
+      ],
+      "decoded": "Café naïve",
+      "decoded_skip_special": "Café naïve"
+    },
+    {
+      "name": "astral_and_emoji",
+      "text": "🧪🛰️ 𝄞",
+      "input_ids": [
+        149958,
+        123956,
+        108,
+        30543,
+        81250,
+        226,
+        252
+      ],
+      "decoded": "🧪🛰️ 𝄞",
+      "decoded_skip_special": "🧪🛰️ 𝄞"
+    },
+    {
+      "name": "core_special_tokens",
+      "text": "<|im_start|>user\nhi<|im_end|>",
+      "input_ids": [
+        151644,
+        872,
+        198,
+        6023,
+        151645
+      ],
+      "decoded": "<|im_start|>user\nhi<|im_end|>",
+      "decoded_skip_special": "user\nhi"
+    },
+    {
+      "name": "added_non_special_token",
+      "text": "<tool_call>{\"name\": \"x\"}</tool_call>",
+      "input_ids": [
+        151657,
+        4913,
+        606,
+        788,
+        330,
+        87,
+        9207,
+        151658
+      ],
+      "decoded": "<tool_call>{\"name\": \"x\"}</tool_call>",
+      "decoded_skip_special": "<tool_call>{\"name\": \"x\"}</tool_call>"
+    },
+    {
+      "name": "special_lookalike_text",
+      "text": "<|im_start| > is ordinary text",
+      "input_ids": [
+        27,
+        91,
+        318,
+        4906,
+        91,
+        861,
+        374,
+        19119,
+        1467
+      ],
+      "decoded": "<|im_start| > is ordinary text",
+      "decoded_skip_special": "<|im_start| > is ordinary text"
+    }
+  ],
+  "byte_decode_vectors": [
+    {
+      "name": "invalid_continuation",
+      "bytes": [
+        226,
+        40,
+        161
+      ],
+      "input_ids": [
+        158,
+        7,
+        94
+      ],
+      "expected_text": "�(�"
+    },
+    {
+      "name": "truncated_three_byte",
+      "bytes": [
+        226,
+        130
+      ],
+      "input_ids": [
+        158,
+        224
+      ],
+      "expected_text": "�"
+    },
+    {
+      "name": "overlong_sequence",
+      "bytes": [
+        224,
+        128,
+        128
+      ],
+      "input_ids": [
+        156,
+        222,
+        222
+      ],
+      "expected_text": "���"
+    },
+    {
+      "name": "truncated_four_byte",
+      "bytes": [
+        240,
+        144,
+        128
+      ],
+      "input_ids": [
+        172,
+        238,
+        222
+      ],
+      "expected_text": "�"
+    },
+    {
+      "name": "invalid_leading_byte",
+      "bytes": [
+        255
+      ],
+      "input_ids": [
+        187
+      ],
+      "expected_text": "�"
+    },
+    {
+      "name": "valid_astral",
+      "bytes": [
+        240,
+        159,
+        167,
+        170
+      ],
+      "input_ids": [
+        172,
+        253,
+        100,
+        103
+      ],
+      "expected_text": "🧪"
+    }
+  ],
+  "chat_template_vectors": [
+    {
+      "name": "plain_system_user",
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are concise."
+        },
+        {
+          "role": "user",
+          "content": "Hi, Ada."
+        }
+      ],
+      "options": {
+        "add_generation_prompt": false,
+        "enable_thinking": true
+      },
+      "expected_prompt": "<|im_start|>system\nYou are concise.<|im_end|>\n<|im_start|>user\nHi, Ada.<|im_end|>\n"
+    },
+    {
+      "name": "generation_prompt",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Привет, мир!"
+        }
+      ],
+      "options": {
+        "add_generation_prompt": true,
+        "enable_thinking": true
+      },
+      "expected_prompt": "<|im_start|>user\nПривет, мир!<|im_end|>\n<|im_start|>assistant\n"
+    },
+    {
+      "name": "explicit_reasoning",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Compute 3 + 4."
+        },
+        {
+          "role": "assistant",
+          "content": "7",
+          "reasoning_content": "Let me add the values.\n"
+        }
+      ],
+      "options": {
+        "add_generation_prompt": false,
+        "enable_thinking": true
+      },
+      "expected_prompt": "<|im_start|>user\nCompute 3 + 4.<|im_end|>\n<|im_start|>assistant\n<think>\nLet me add the values.\n</think>\n\n7<|im_end|>\n"
+    },
+    {
+      "name": "thinking_tags",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Explain briefly."
+        },
+        {
+          "role": "assistant",
+          "content": "prefix <think>\nFirst.\nSecond.\n</think>\n\nDone."
+        }
+      ],
+      "options": {
+        "add_generation_prompt": false,
+        "enable_thinking": true
+      },
+      "expected_prompt": "<|im_start|>user\nExplain briefly.<|im_end|>\n<|im_start|>assistant\n<think>\nFirst.\nSecond.\n</think>\n\nDone.<|im_end|>\n"
+    },
+    {
+      "name": "tool_catalog",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Use tools carefully."
+        },
+        {
+          "role": "user",
+          "content": "What's the weather?"
+        }
+      ],
+      "options": {
+        "add_generation_prompt": true,
+        "enable_thinking": false,
+        "tools": [
+          {
+            "fields": [
+              [
+                "type",
+                "function"
+              ],
+              [
+                "function",
+                {
+                  "fields": [
+                    [
+                      "name",
+                      "get_weather"
+                    ],
+                    [
+                      "description",
+                      "Прогноз <здесь> & now\nCall \\\"now\\\""
+                    ],
+                    [
+                      "parameters",
+                      {
+                        "fields": [
+                          [
+                            "type",
+                            "object"
+                          ],
+                          [
+                            "properties",
+                            {
+                              "fields": [
+                                [
+                                  "city",
+                                  {
+                                    "fields": [
+                                      [
+                                        "type",
+                                        "string"
+                                      ]
+                                    ]
+                                  }
+                                ],
+                                [
+                                  "units",
+                                  {
+                                    "fields": [
+                                      [
+                                        "type",
+                                        "string"
+                                      ],
+                                      [
+                                        "enum",
+                                        [
+                                          "celsius",
+                                          "fahrenheit"
+                                        ]
+                                      ]
+                                    ]
+                                  }
+                                ],
+                                [
+                                  "latency",
+                                  {
+                                    "fields": [
+                                      [
+                                        "type",
+                                        "number"
+                                      ],
+                                      [
+                                        "default",
+                                        1.25
+                                      ],
+                                      [
+                                        "minimum",
+                                        -0.005
+                                      ],
+                                      [
+                                        "nullable",
+                                        null
+                                      ]
+                                    ]
+                                  }
+                                ]
+                              ]
+                            }
+                          ],
+                          [
+                            "required",
+                            [
+                              "city"
+                            ]
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected_prompt": "<|im_start|>system\nUse tools carefully.\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"get_weather\", \"description\": \"Прогноз <здесь> & now\\nCall \\\\\\\"now\\\\\\\"\", \"parameters\": {\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"units\": {\"type\": \"string\", \"enum\": [\"celsius\", \"fahrenheit\"]}, \"latency\": {\"type\": \"number\", \"default\": 1.25, \"minimum\": -0.005, \"nullable\": null}}, \"required\": [\"city\"]}}}\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n<|im_start|>user\nWhat's the weather?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    },
+    {
+      "name": "tool_round_trip",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What's the weather?"
+        },
+        {
+          "role": "assistant",
+          "content": "I will check.",
+          "reasoning_content": "Finding the local forecast.\n",
+          "tool_calls": [
+            {
+              "function": {
+                "name": "lookup",
+                "arguments": {
+                  "fields": [
+                    [
+                      "city",
+                      "Челябинск"
+                    ],
+                    [
+                      "unit",
+                      "°C"
+                    ],
+                    [
+                      "count",
+                      2
+                    ],
+                    [
+                      "cached",
+                      false
+                    ]
+                  ]
+                }
+              }
+            },
+            {
+              "name": "record",
+              "arguments": "{\"ok\": true, \"count\": 1}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": "2 °C"
+        },
+        {
+          "role": "tool",
+          "content": "Clear"
+        },
+        {
+          "role": "assistant",
+          "content": "It is clear and 2 °C.",
+          "reasoning_content": "The responses agree."
+        }
+      ],
+      "options": {
+        "add_generation_prompt": false,
+        "enable_thinking": true
+      },
+      "expected_prompt": "<|im_start|>user\nWhat's the weather?<|im_end|>\n<|im_start|>assistant\n<think>\nFinding the local forecast.\n</think>\n\nI will check.\n<tool_call>\n{\"name\": \"lookup\", \"arguments\": {\"city\": \"Челябинск\", \"unit\": \"°C\", \"count\": 2, \"cached\": false}}\n</tool_call>\n<tool_call>\n{\"name\": \"record\", \"arguments\": {\"ok\": true, \"count\": 1}}\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n2 °C\n</tool_response>\n<tool_response>\nClear\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\nThe responses agree.\n</think>\n\nIt is clear and 2 °C.<|im_end|>\n"
+    },
+    {
+      "name": "wrapped_tool_response",
+      "messages": [
+        {
+          "role": "user",
+          "content": "<tool_response>\nsource\n</tool_response>"
+        },
+        {
+          "role": "assistant",
+          "content": "The source says hi."
+        }
+      ],
+      "options": {
+        "add_generation_prompt": false,
+        "enable_thinking": true
+      },
+      "expected_prompt": "<|im_start|>user\n<tool_response>\nsource\n</tool_response><|im_end|>\n<|im_start|>assistant\nThe source says hi.<|im_end|>\n"
+    },
+    {
+      "name": "secondary_system_message",
+      "messages": [
+        {
+          "role": "user",
+          "content": "First."
+        },
+        {
+          "role": "system",
+          "content": "Additional policy."
+        },
+        {
+          "role": "assistant",
+          "content": "Understood."
+        }
+      ],
+      "options": {
+        "add_generation_prompt": false,
+        "enable_thinking": true
+      },
+      "expected_prompt": "<|im_start|>user\nFirst.<|im_end|>\n<|im_start|>system\nAdditional policy.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nUnderstood.<|im_end|>\n"
+    }
+  ]
+}

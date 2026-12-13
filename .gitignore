@@ -6,8 +6,12 @@ __pycache__/
 venv/
 .env
 
-# Скачанные ассеты (модели, голоса) — восстанавливаются через setup_assets.py
+# Скачанные ассеты и verified archive/file cache — не входят в Git
 assets/
+.asset-cache/
+
+# Большие локальные checkpoint/JRM файлы не попадают в Git
+models/
 
 # Локальные файлы сессии
 *.part
@@ -18,3 +22,24 @@ assets/
 
 # Логи
 *.log
+
+# Generated desktop release bundles/installers
+/dist/
+/release/
+
+# Native CMake/compiler artifacts
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+*.so
+*.so.*
+*.dll
+*.dylib
+*.a
+*.lib
+*.pdb
+*.obj
+*.o

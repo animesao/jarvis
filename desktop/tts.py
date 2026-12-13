@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import wave
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(_ROOT, "assets")
@@ -18,12 +19,23 @@ _cmd_cache: list | None = None
 
 
 def _piper_command() -> list[str] | None:
-    """Команда запуска Piper: pip-пакет piper-tts (предпочтительно)."""
+    """Piper package, or the classic standalone binary as a fallback."""
     global _cmd_cache
     if _cmd_cache is not None:
         return _cmd_cache or None
     try:
-        import piper  # noqa: F401  (пакет piper-tts
+        import piper_tts  # noqa: F401
+
+        # A frozen bundle has no separate Python interpreter to launch. Its
+        # bundled Piper library is called in-process by TTS.synthesize().
+        _cmd_cache = ["__embedded__"] if getattr(sys, "frozen", False) else [
+            sys.executable, "-m", "piper"
+        ]
+        return _cmd_cache
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import piper  # noqa: F401  (compatibility with older piper-tts releases)
 
         _cmd_cache = [sys.executable, "-m", "piper"]
         return _cmd_cache
@@ -41,6 +53,7 @@ def _piper_command() -> list[str] | None:
 class TTS:
     def __init__(self, lang: str = "ru"):
         self.lang = lang
+        self._voice_model = None
         self.available = _piper_command() is not None and os.path.exists(VOICES.get(lang, ""))
 
     def synthesize(self, text: str, out_path: str) -> bool:
@@ -49,14 +62,26 @@ class TTS:
         if not cmd or not voice or not os.path.exists(voice):
             return False
         try:
-            subprocess.run(
-                [*cmd, "-m", voice, "-f", out_path, "--sentence-silence", "0.25"],
-                input=text.encode("utf-8"),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=120,
-                check=True,
-            )
+            if cmd == ["__embedded__"]:
+                from piper_tts import PiperVoice, SynthesisConfig
+
+                if self._voice_model is None:
+                    self._voice_model = PiperVoice.load(voice)
+                with wave.open(out_path, "wb") as wav_file:
+                    self._voice_model.synthesize_wav(
+                        text,
+                        wav_file,
+                        SynthesisConfig(sentence_silence=0.25),
+                    )
+            else:
+                subprocess.run(
+                    [*cmd, "-m", voice, "-f", out_path, "--sentence-silence", "0.25"],
+                    input=text.encode("utf-8"),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=120,
+                    check=True,
+                )
             return os.path.exists(out_path) and os.path.getsize(out_path) > 44
         except Exception:  # noqa: BLE001
             return False

@@ -8,17 +8,18 @@ from __future__ import annotations
 
 import os
 import queue
-import re
 import sys
 import threading
 import time
+import uuid
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
+from ai_backends.contracts import BackendError  # noqa: E402
 from brain import get_brain  # noqa: E402
-from desktop import audio_io, skills  # noqa: E402
+from desktop import skills  # noqa: E402
 from desktop.stt import Recognizer, find_word, normalize  # noqa: E402
 from desktop.tts import TTS  # noqa: E402
 
@@ -31,19 +32,21 @@ _MAX_UTTERANCE = 12      # потолок одной реплики, сек
 
 
 class JarvisAssistant:
-    def __init__(self, config: dict, log=None):
+    def __init__(self, config: dict, log=None, brain=None):
         self.cfg = config
         self.log = log or (lambda msg: print(f"[jarvis] {msg}", flush=True))
         self.state = "off"            # off | idle | active
         self.lang = config.get("language", "ru")
 
-        self._brain = get_brain()
+        self._brain = brain if brain is not None else get_brain()
         self._tts = TTS(self.lang)
         self._rec: Recognizer | None = None
-        self._mic: audio_io.Mic | None = None
+        self._mic = None
+        self._audio_io = None
         self._q: queue.Queue[bytes] = queue.Queue()
         self._worker: threading.Thread | None = None
         self._history: list[dict] = []
+        self._conversation_id = f"desktop-{uuid.uuid4().hex}"
 
         self._last_speech = 0.0
         self._utterance: list[str] = []
@@ -58,6 +61,14 @@ class JarvisAssistant:
     def active(self) -> bool:
         return self.state == "active"
 
+    @property
+    def backend_label(self) -> str:
+        status = self._brain.status
+        identity = status.identity.upper()
+        if status.provider:
+            identity += f" / {status.provider}"
+        return f"🧠 {identity} · {status.state.replace('_', ' ').upper()}"
+
     def start(self) -> None:
         if self.state != "off":
             return
@@ -68,6 +79,9 @@ class JarvisAssistant:
                      f"Запустите: python setup_assets.py")
             return
         try:
+            from desktop import audio_io
+
+            self._audio_io = audio_io
             self._mic = audio_io.Mic(self._q.put)
             self._mic.start()
         except Exception as e:  # noqa: BLE001
@@ -103,7 +117,15 @@ class JarvisAssistant:
         self.lang = lang
         self.cfg["language"] = lang
         self._tts = TTS(lang)
+        try:
+            self._brain.close_conversation(self._conversation_id)
+        except BackendError as error:
+            self.log(
+                f"⚠ conversation close category={error.category.value}: "
+                f"{error.diagnostic_message}"
+            )
         self._history.clear()
+        self._conversation_id = f"desktop-{uuid.uuid4().hex}"
         self.log(f"🌐 Язык: {lang.upper()}")
         if was_on:
             self.start()
@@ -113,6 +135,13 @@ class JarvisAssistant:
         self.log(f"💬 Джарвис: {text}")
         if not self._tts.speak(text):
             pass  # текст уже в логе
+
+    def _beep(self, frequency: int, duration_ms: int) -> None:
+        if self._audio_io is None:
+            from desktop import audio_io
+
+            self._audio_io = audio_io
+        self._audio_io.beep(frequency, duration_ms)
 
     # --------------------------------------------------------------- цикл
     def _loop(self) -> None:
@@ -142,7 +171,7 @@ class JarvisAssistant:
         if not text:
             return
         if find_word(text, self.cfg.get("wake_words", ["джарвис"])):
-            audio_io.beep(880, 120)
+            self._beep(880, 120)
             self.state = "active"
             self._last_activity = time.time()
             self._utterance = []
@@ -175,7 +204,7 @@ class JarvisAssistant:
             self._handle_utterance()
 
     def _stop_active(self) -> None:
-        audio_io.beep(660, 120)
+        self._beep(660, 120)
         self.state = "idle"
         self._utterance = []
         self._rec.reset()
@@ -222,16 +251,43 @@ class JarvisAssistant:
             self._last_activity = time.time()
             return
 
-        # 2) LLM
-        self._history.append({"role": "user", "content": text})
-        self._history = self._history[-12:]
+        # 2) Selected AI backend. Commit conversation state only after success.
+        request_history = self._history + [{"role": "user", "content": text}]
         try:
-            reply = self._brain.reply(self._history, language=self.lang)
-        except Exception as e:  # noqa: BLE001
-            reply = ("Не удалось связаться с ядром, сэр." if self.lang == "ru"
-                     else "I couldn't reach the core, sir.")
-            self.log(f"⚠ brain: {e}")
+            reply = self._brain.reply(
+                request_history[-12:],
+                language=self.lang,
+                conversation_id=self._conversation_id,
+            )
+        except BackendError as error:
+            execution = getattr(self._brain, "last_request", {})
+            if not isinstance(execution, dict):
+                execution = {}
+            provider = execution.get("provider") or (
+                getattr(self._brain, "backend", None)
+                if error.backend == "python"
+                else "native"
+            )
+            self.log(
+                f"⚠ backend={error.backend} provider={provider} "
+                f"category={error.category.value}: {error.diagnostic_message}"
+            )
+            if error.backend == "python":
+                user_error = ("Не удалось связаться с ядром, сэр." if self.lang == "ru"
+                              else "I couldn't reach the core, sir.")
+            else:
+                user_error = error.message_for(self.lang)
+            self.say(user_error)
+            self._last_activity = time.time()
+            return
+        except Exception as error:  # noqa: BLE001 - preserve the legacy spoken fallback
+            fallback = ("Не удалось связаться с ядром, сэр." if self.lang == "ru"
+                        else "I couldn't reach the core, sir.")
+            self.log(f"⚠ brain: {error}")
+            self.say(fallback)
+            self._last_activity = time.time()
+            return
         if reply:
-            self._history.append({"role": "assistant", "content": reply})
+            self._history = (request_history + [{"role": "assistant", "content": reply}])[-12:]
             self.say(reply)
         self._last_activity = time.time()
