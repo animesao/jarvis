@@ -1325,7 +1325,7 @@ def get_vosk(
         target = assets_root / entry["asset_directory"]
         try:
             _verify_vosk_tree(archive_path, target, entry)
-            print(f"  ✓ {entry['asset_directory']} already matches the locked archive")
+            print(f"  [ok] {entry['asset_directory']} already matches the locked archive")
             continue
         except AssetVerificationError:
             pass
@@ -1342,7 +1342,7 @@ def get_vosk(
         finally:
             if staged is not None and staged.exists():
                 shutil.rmtree(staged)
-        print(f"  ✓ {entry['asset_directory']} installed")
+        print(f"  [ok] {entry['asset_directory']} installed")
 
 
 def get_voices(
@@ -1365,7 +1365,7 @@ def get_voices(
                 raise AssetVerificationError(f"Piper cache path is a symlink: {cache.name}")
             if cache.exists():
                 verify_locked_file(cache, entry)
-        print("  ✓ both Piper voice sets already match the lock")
+        print("  [ok] both Piper voice sets already match the lock")
         return
 
     staged: Path | None = Path(tempfile.mkdtemp(prefix=".piper-voices.stage-", dir=assets_root))
@@ -1382,7 +1382,7 @@ def get_voices(
         if staged is not None and staged.exists():
             shutil.rmtree(staged)
     validate_piper_set(target, entries)
-    print("  ✓ both Piper voices, configs, and MODEL_CARD files installed")
+    print("  [ok] both Piper voices, configs, and MODEL_CARD files installed")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

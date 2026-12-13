@@ -636,7 +636,9 @@ class DownloadWorkflowTests(unittest.TestCase):
         ):
             output, report_hash, report = bootstrap._download_assets_to_new_directory(self.output)
 
-        self.assertEqual(output, self.output)
+        # Windows may canonicalize the temporary directory through its 8.3
+        # alias; compare filesystem identity instead of path spelling.
+        self.assertTrue(output.samefile(self.output))
         self.assertEqual(set(path.name for path in output.iterdir()), bootstrap.EXPECTED_OUTPUT_FILES)
         self.assertEqual(len(report["assets"]), 8)
         self.assertEqual(report_hash, hashlib.sha256((output / bootstrap.REPORT_FILENAME).read_bytes()).hexdigest())

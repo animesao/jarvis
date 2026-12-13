@@ -443,7 +443,7 @@ class VoskZipSecurityTests(unittest.TestCase):
         cases = {
             "traversal": lambda z: z.writestr("../escaped.txt", b"bad"),
             "absolute": lambda z: z.writestr("/escaped.txt", b"bad"),
-            "backslash": lambda z: z.writestr(f"{self.model_directory}\\escaped.txt", b"bad"),
+            "backslash": lambda z: self._write_backslash_member(z),
             "dotdot": lambda z: z.writestr(f"{self.model_directory}/../escaped.txt", b"bad"),
             "symlink": lambda z: self._write_symlink(z),
         }
@@ -453,6 +453,16 @@ class VoskZipSecurityTests(unittest.TestCase):
                 with zipfile.ZipFile(path) as archive:
                     with self.assertRaises(setup_assets.AssetVerificationError):
                         setup_assets._zip_members(archive, {"model_directory": self.model_directory})
+
+    def _write_backslash_member(self, archive: zipfile.ZipFile) -> None:
+        # ZipInfo normalizes backslashes on Windows when it is constructed from
+        # a string. Mutate the object after construction so the fixture really
+        # writes a backslash byte into both ZIP headers on every platform.
+        raw_name = f"{self.model_directory}\\escaped.txt"
+        info = zipfile.ZipInfo(f"{self.model_directory}/escaped.txt")
+        info.filename = raw_name
+        info.orig_filename = raw_name
+        archive.writestr(info, b"bad")
 
     @staticmethod
     def _write_symlink(archive: zipfile.ZipFile) -> None:
