@@ -90,6 +90,11 @@ jobs:
             exit $exitCode
           }
 
+      - name: Build optional native checkpoint intake validator
+        run: >-
+          cmake --build build/native --config Release
+          --target jarvis_qwen3_checkpoint_validate --parallel 2
+
       - name: Run native tests on Linux
         if: runner.os == 'Linux'
         run: ctest --test-dir build/native -C Release --output-on-failure
