@@ -143,14 +143,17 @@ void test_bf16_and_memory_budget() {
     {
         Tensor tensor = Tensor::allocate({16}, DataType::F32, memory);
         CHECK(memory->used_bytes() == 64);
+        CHECK(memory->peak_used_bytes() == 64);
         CHECK(tensor.storage_bytes() == 64);
         Tensor view = tensor.view({4}, {1}, 12);
         CHECK(view.element_count() == 4);
         check_throws<std::bad_alloc>(
             [&] { (void)Tensor::allocate({1}, DataType::F32, memory); },
             "allocation must honor memory budget");
+        CHECK(memory->allocation_failures() == 1U);
     }
     CHECK(memory->used_bytes() == 0);
+    CHECK(memory->peak_used_bytes() == 64U);
 
     Tensor bf16 = Tensor::allocate({3}, DataType::BF16);
     bf16.set(0, 1.0F);

@@ -1,8 +1,8 @@
 # J.A.R.V.I.S. — локальный голосовой ассистент
 
-> **Нативный inference пока не готов к ответам модели.** `neural_runtime/` — отдельный C++20 фундамент с C ABI, Tensor Engine, начальными AVX2/FMA fast paths для матричных операций и теперь с отдельно вызываемым одним Qwen3 decoder layer. Для закреплённой ревизии Qwen3-0.6B также реализованы native tokenizer и chat-template renderer. Полная модель и генерация не готовы; runtime не собирает и не загружает полную inference-ready модель.
+> **Нативная генерация текста пока не готова для приложения.** Stage H5 добавляет экспериментальные API C ABI/Python bridge для закреплённого tokenizer/chat template и incremental text streaming поверх token-ID generator. Это не production-ready inference: происхождение предоставленных tokenizer assets от immutable revision и официальный checkpoint независимо не проверены, а Desktop/Web не направляют текстовые запросы через эти API. Python остаётся backend по умолчанию; `backend: native` — opt-in и никогда не переключается на fallback при ошибке.
 >
-> Существующее Python-приложение продолжает использовать прежний LLM-путь из `brain.py` (Ollama или Transformers). Он не подключён к `neural_runtime`; отсутствие legacy-модели не означает, что inference уже реализован нативно.
+> Python остаётся backend по умолчанию и сохраняет существующий выбор Ollama/Transformers. `backend: native` не переключается на Python при ошибке: текстовый запрос завершается явной диагностикой, пока не будут подтверждены tokenizer и production-модель. Synthetic fixtures используются только в изолированных тестах.
 
 ## Python-приложение
 
@@ -12,10 +12,13 @@
 ollama pull qwen3:0.6b
 pip install -r requirements.txt
 python setup_assets.py
+python setup_assets.py --verify
 python desktop/run.py
 ```
 
-`setup_assets.py` скачивает голосовые ассеты Vosk и Piper. Доступны и другие режимы:
+Голосовые ассеты закрепляются в корневом `assets.lock.json`, а не скачиваются при запуске приложения. В этой ревизии bootstrap блокирован: lock намеренно не содержит активных размеров или хешей, пока исходные байты Vosk/Piper и выбранные `MODEL_CARD` не будут получены из официальных источников и проверены. Поэтому `setup_assets.py` и Release-сборка сейчас завершаются fail-closed; не подставляйте хеши вручную. Подробности, восемь строк происхождения и аудит лицензий: [`docs/ASSET_PROVENANCE.md`](docs/ASSET_PROVENANCE.md). Обычный запуск приложения не скачивает ассеты и остаётся офлайн, если локальные модели уже установлены.
+
+`setup_assets.py` скачивает голосовые ассеты Vosk и Piper только после активации проверенного lock; `--verify` работает офлайн и никогда не скачивает файлы. Доступны и другие режимы:
 
 ```sh
 python desktop/run.py --no-tray  # голос без системного трея
@@ -34,7 +37,7 @@ GitHub Actions запускает Python-тесты и Release-сборку на
 - Debian-пакет `JARVIS-<версия>-linux-x64.deb` для Ubuntu 22.04+ и совместимых x86-64 систем;
 - отдельный `.sha256` файл для каждого установщика.
 
-В релизные сборки включены приложение и офлайн-голоса Vosk/Piper; Windows-установщик также содержит PortAudio, собранный из закреплённого исходного архива. Ollama и LLM-модель не входят в установщик: для ответов модели установите Ollama и выполните `ollama pull qwen3:0.6b`. Изменения публикуются из соответствующего раздела [`CHANGELOG.md`](CHANGELOG.md); без версии, совпадающей с `VERSION`, релиз не собирается.
+Release workflow сначала скачивает голоса по активному lock, запускает офлайн `setup_assets.py --verify`, а затем повторно проверяет ассеты перед PyInstaller; Piper `MODEL_CARD` включаются рядом с каждой моделью. Сейчас manifest заблокирован, поэтому новые release bundles не собираются до завершения provenance/hash bootstrap и отдельного maintainer review лицензий. Windows-установщик также содержит PortAudio, собранный из закреплённого исходного архива. Ollama и LLM-модель не входят в установщик: для ответов модели установите Ollama и выполните `ollama pull qwen3:0.6b`. Изменения публикуются из соответствующего раздела [`CHANGELOG.md`](CHANGELOG.md); без версии, совпадающей с `VERSION`, релиз не собирается.
 
 При запуске голосового приложения проверка последнего стабильного релиза выполняется в фоне. Если найдено обновление, появляется полноэкранное уведомление по центру; кнопка открытия ведёт на страницу релиза, а «Позже» или `Esc` закрывает его. Приложение не скачивает и не устанавливает обновления без подтверждения. При ошибке сети запуск продолжается. При запуске из исходников в Linux для окна уведомления нужен системный Tkinter (обычно пакет `python3-tk`); установщики уже включают его.
 
@@ -49,24 +52,25 @@ GitHub Actions запускает Python-тесты и Release-сборку на
 
 ### Настройки LLM
 
-`config.json` задаёт `backend` (`auto`, `ollama` или `transformers`), `model`, `hf_model`, `language` и параметры генерации. При `auto` приложение предпочитает доступную локальную Ollama-модель; при её отсутствии выбирает Transformers. Transformers может скачать заданную модель при первом запуске, если её нет в кэше. Это legacy-путь и не часть нативного runtime.
+`config.json` задаёт `backend`, `python_provider`, модель Ollama/Transformers и параметры генерации. Значение по умолчанию `auto` сохраняет прежний Python-маршрут: сначала доступная локальная Ollama, затем Transformers. Для явного Python используйте `backend: "python"` и `python_provider: "auto" | "ollama" | "transformers"`; старые `backend: "ollama"` и `"transformers"` продолжают работать.
 
-## Нативный runtime
+`backend: "native"` выбирает только экспериментальный Native adapter и никогда не делает fallback. `native_library` может указать собранную shared library, `native_model_path` — абсолютный локальный путь к checkpoint, а `native_memory_limit_bytes` — бюджет runtime. Библиотека и модель не загружаются и не скачиваются приложением автоматически; пустой путь оставлен намеренно. Внутренний developer API поддерживает поток token ID и отмену отдельного request ID. H5 также добавляет экспериментальный локальный tokenizer/template и API декодирования текста, но app text/chat остаётся недоступен: immutable provenance tokenizer assets и официальный checkpoint не проверены независимо. Подробности — [`docs/BACKENDS.md`](docs/BACKENDS.md).
 
-В `neural_runtime/` теперь реализованы C++20 Qwen3-0.6B tokenizer и совместимый renderer официального chat template для строго закреплённой ревизии `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca`. Внедрены Unicode 14 NFC/UTF-8, фактическая byte-level pretokenization и 151 387 ranked BPE merges, special-token metadata, exact decode behavior и детерминированная сборка thinking/tool prompts без исполнения Jinja. Интеграционные тесты проверяют локальные официальные tokenizer assets и независимые ID/prompt-byte golden fixtures. Assets скачиваются в игнорируемый `models/qwen3/tokenizer/` и не коммитятся.
+## Нативный runtime и интеграция бэкендов
 
-Stage G добавляет переиспользуемые native-операции (embedding lookup, rank-N projection, RMSNorm, RoPE, GQA, masked softmax, SwiGLU/MLP, residuals) и один отдельно вызываемый Qwen3 decoder layer поверх существующих `Qwen3Config`, `Qwen3Weights` и Tensor Engine. F32/BF16 веса и выходы сравниваются с закреплённой reference fixture из Hugging Face Transformers; слой тестируется на маленьком синтетическом checkpoint. Это не official-checkpoint validation и не полная модель: 28-layer execution, model-level embeddings/logits/generation, KV cache и inference API отсутствуют. C++20 shared library также содержит C ABI v1, F32/BF16 tensor storage/kernels, условные AVX2/FMA `matmul`/`linear` и Safetensors reader. C ABI не изменён, приложение не подключает native tokenizer или decoder, `model_loaded` остаётся `false`.
+`neural_runtime/` содержит C++20 Tensor/CPU runtime, закреплённые Qwen3 tokenizer/template, Transformer operations, H1 full-model token-ID execution и H2 runtime ABI v1/inference API v1. H4 добавляет приватный KV cache для incremental greedy token-ID генерации, кооперативную отмену, статусы, memory telemetry и concurrency guarantees. H5 подключает tokenizer/template к экспериментальному C ABI/Python bridge и добавляет incremental UTF-8 text streaming поверх генератора. `NativeBackendAdapter` и `JarvisBrain` по-прежнему предоставляют только явные token-ID API; Desktop/Web текстовый request path не меняется.
 
-Сборка требует CMake 3.20+, C++20 compiler и C compiler. Для обязательной official-asset integration проверки сначала скачайте tokenizer files:
+`PythonBackendAdapter` сохраняет прежние пути Ollama/Transformers и остаётся backend по умолчанию. `NativeBackendAdapter` работает поверх существующего bridge и сообщает готовность runtime/ABI/модели; он не направляет application text через экспериментальный H5 API. Desktop и Web используют один выбор `JarvisBrain`; Web health сообщает выбранную identity/readiness и runtime diagnostics, а chat отличает local skill от AI executor. Явный `backend: native` никогда не переключается на Python при ошибке.
+
+Официальный checkpoint `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca` не приобретался и не валидировался. Локальный checkpoint может быть структурно проверен через developer token-ID API, но не считается production-моделью. H5 local tokenizer files проходят хэш/структурные проверки и независимые reference-golden тесты, но происхождение каждого файла, в частности `tokenizer.json`, от immutable revision ещё не подтверждено. Поэтому Native application text generation недоступна, а обычные chat-запросы не загружают синтетические тестовые фикстуры. Подробнее — [`docs/BACKENDS.md`](docs/BACKENDS.md) и [`neural_runtime/INFERENCE.md`](neural_runtime/INFERENCE.md).
+
+To build/test the native runtime without downloading assets, keep the optional tokenizer integration test enabled but allow it to skip when local pinned assets are absent:
 
 ```sh
-python3 tools/download_qwen3_tokenizer.py
-cmake -S neural_runtime -B neural_runtime/build -DCMAKE_BUILD_TYPE=Release \
-  -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=ON
+cmake -S neural_runtime -B neural_runtime/build -DCMAKE_BUILD_TYPE=Debug \
+  -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=OFF
 cmake --build neural_runtime/build --parallel
 ctest --test-dir neural_runtime/build --output-on-failure
 ```
 
-Подробности — в [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md), [`neural_runtime/TOKENIZER.md`](neural_runtime/TOKENIZER.md), [`neural_runtime/CHAT_TEMPLATE.md`](neural_runtime/CHAT_TEMPLATE.md), [`neural_runtime/TRANSFORMER.md`](neural_runtime/TRANSFORMER.md), [`neural_runtime/ATTENTION.md`](neural_runtime/ATTENTION.md) и [`neural_runtime/NUMERICAL_VALIDATION.md`](neural_runtime/NUMERICAL_VALIDATION.md). В этой Linux-среде Debug, Release и ASan/UBSan CTest прошли по **11/11 suites** каждый, с pinned tokenizer integration включённым.
-
-Реализован один decoder layer, но не полный 28-layer Transformer, model-level embedding/logits path, KV cache, sampling, text generation, streaming, native app integration или inference benchmark. Опциональный tokenizer benchmark измеряет только standalone encode/decode и не заявляет преимущество над другой реализацией. Synthetic matrix-kernel benchmark остаётся отдельным; Stage G performance measurement не выполнялся. См. [`neural_runtime/README.md`](neural_runtime/README.md), [`neural_runtime/TRANSFORMER.md`](neural_runtime/TRANSFORMER.md), [`neural_runtime/ATTENTION.md`](neural_runtime/ATTENTION.md), [`neural_runtime/NUMERICAL_VALIDATION.md`](neural_runtime/NUMERICAL_VALIDATION.md) и [`neural_runtime/BENCHMARKS.md`](neural_runtime/BENCHMARKS.md).
+Проверки Stage H5 в этой среде: Debug CTest — **14/14**, полный Python suite — **130/130**, выбранные Ruff correctness checks и Python compile checks прошли. Release и sanitizer-проверки после H5 не запускались. Локальные tokenizer assets прошли offline-проверку размеров/SHA-256, asset-backed tokenizer/reference-golden test выполнился без skip, но immutable provenance всех предоставленных файлов ещё не подтверждён. Это синтетические/unit-проверки, а не валидация официальных весов или production-модели. История H3, команды и точные ограничения описаны в [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md).

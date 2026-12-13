@@ -183,11 +183,11 @@ try {
         }
     }
     foreach ($voiceName in @('ru_RU-irina-medium', 'en_US-lessac-medium')) {
-        foreach ($suffix in @('.onnx', '.onnx.json')) {
+        foreach ($suffix in @('.onnx', '.onnx.json', '.MODEL_CARD')) {
             $voiceFile = Join-Path (Join-Path $assetRoot 'piper-voices') "$voiceName$suffix"
             if (-not (Test-Path -LiteralPath $voiceFile -PathType Leaf) -or
                 (Get-Item -LiteralPath $voiceFile).Length -le 0) {
-                throw 'A required Piper model or metadata file is missing.'
+                throw 'A required Piper model, metadata, or MODEL_CARD file is missing.'
             }
         }
     }

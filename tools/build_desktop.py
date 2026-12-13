@@ -15,6 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from setup_assets import require_distribution_approval, verify_assets
+
 PORTAUDIO_COMMIT = "147dd722548358763a8b649b3e4b41dfffbcfbb6"
 PORTAUDIO_SHA256 = "ba87724cbd6e2bb643fdcdafc50b6ba43881734fa5d106a730db75c5dd729a06"
 PORTAUDIO_URL = (
@@ -107,6 +111,10 @@ def _build_windows_portaudio() -> tuple[Path, Path]:
 
 
 def _check_assets() -> None:
+    # Technical byte identity and voice redistribution permission are separate
+    # gates. The bundle must pass both before the existence sanity checks.
+    verify_assets()
+    require_distribution_approval()
     for language, folder in (("Russian", "vosk-ru"), ("English", "vosk-en")):
         target = ASSETS / folder
         has_model = target.is_dir() and any(
@@ -121,7 +129,7 @@ def _check_assets() -> None:
 
     voice_dir = ASSETS / "piper-voices"
     for name in ("ru_RU-irina-medium", "en_US-lessac-medium"):
-        for suffix in (".onnx", ".onnx.json"):
+        for suffix in (".onnx", ".onnx.json", ".MODEL_CARD"):
             if not (voice_dir / f"{name}{suffix}").is_file():
                 raise FileNotFoundError(
                     f"Piper voice asset is missing: {voice_dir / f'{name}{suffix}'}; "

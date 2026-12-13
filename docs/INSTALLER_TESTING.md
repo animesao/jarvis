@@ -34,7 +34,7 @@ the packaged desktop runtime. IDs are stable:
 | `app.version` | Semantic `MAJOR.MINOR.PATCH` version |
 | `config.packaged` | Shape and required fields of the packaged default config only |
 | `assets.vosk.ru`, `assets.vosk.en` | Non-empty Vosk acoustic model `am/final.mdl` for each language |
-| `assets.piper.ru`, `assets.piper.en` | Non-empty ONNX voice file and parseable Piper metadata with required model fields |
+| `assets.piper.ru`, `assets.piper.en` | Non-empty ONNX voice file, parseable Piper metadata, and the preserved non-empty `MODEL_CARD` with Dataset and Training sections |
 | `runtime.portaudio` | Compatible 64-bit library load and architecture without audio initialization/device access |
 | `runtime.modules` | Safe imports plus presence-only checks for side-effectful audio/UI modules |
 | `runtime.onnx_cpu` | ONNX Runtime's `CPUExecutionProvider` |
@@ -129,13 +129,30 @@ microphone, and speakers/headphones.
       `/usr/bin/jarvis`, and the desktop entry are removed. Verify user config
       under `~/.config/JARVIS` and unrelated home-directory files remain intact.
 
-## Asset reproducibility note
+## Asset reproducibility and provenance
 
-The installer build downloads Vosk model archives and Piper voice/model files
-from upstream URLs that are mutable; those assets currently have no verified
-hash manifest in the repository. Consequently, two builds from the same source
-commit are not guaranteed to contain identical Vosk/Piper bytes. Do not infer
-or report an upstream asset hash from an installer hash. Each workflow run
-records and verifies the SHA-256 of the exact installer artifact it produced;
-that verifies the artifact bytes for that run, not the long-term identity of
-its upstream assets.
+`assets.lock.json` is a strict, schema-versioned lock outside the ignored
+`assets/` directory. Release jobs download assets only through
+`setup_assets.py`, then run `python setup_assets.py --verify` before freezing;
+`tools/build_desktop.py` repeats the offline verification. Vosk archives are
+size/hash checked before bounded ZIP inspection and staged extraction. The two
+Piper model/config/MODEL_CARD triplets are validated together and installed as
+a verified directory set. The packaged diagnostic and both installer smoke
+tests require each voice's card.
+
+The checked-in lock is currently `bootstrap-blocked`: source hosts are outside
+this execution environment's outbound allowlist, no actual asset bytes have
+been acquired, and all eight size/hash pins remain null. `--verify` is offline
+and fails closed on that lock. Release packaging therefore cannot proceed until
+the upstream research and digest bootstrap documented in
+[`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md) is completed. Regular CI tests use
+small synthetic fixtures and do not fetch models. These fixtures validate the
+code paths only; they are not evidence of official asset identity, licensing,
+or successful release packaging.
+
+Do not infer or report an upstream asset hash from an installer hash. Each
+workflow run separately records and verifies the SHA-256 of the installer it
+produced; that identifies those installer bytes for that run and does not prove
+which voice bytes were included or grant rights to redistribute them. Integrity
+pins establish byte identity, not legal permission. Review the exact voice
+cards and full training chain before publishing an installer.

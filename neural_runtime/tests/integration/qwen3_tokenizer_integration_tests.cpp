@@ -1,5 +1,6 @@
 #include "jarvis/tokenizer/byte_encoder.h"
 #include "jarvis/tokenizer/chat_template.h"
+#include "jarvis/tokenizer/incremental_decoder.h"
 #include "jarvis/tokenizer/qwen3_tokenizer.h"
 #include "jarvis/tokenizer/tokenizer_error.h"
 #include "jarvis/tokenizer/unicode.h"
@@ -312,6 +313,21 @@ void test_token_vectors(const JsonObject& root,
         const std::string& expected_skipped = fixture_string(
             required(vector, "decoded_skip_special"), "vector decoded_skip_special");
         CHECK(skipped == expected_skipped);
+
+        jarvis::tokenizer::Qwen3IncrementalDecoder streaming(tokenizer);
+        std::string streamed;
+        for (const std::uint32_t token_id : actual) {
+            streamed.append(streaming.push(token_id));
+        }
+        streamed.append(streaming.finish());
+        CHECK(streamed == expected_decoded);
+        jarvis::tokenizer::Qwen3IncrementalDecoder streaming_skipped(tokenizer, true);
+        std::string streamed_skipped;
+        for (const std::uint32_t token_id : actual) {
+            streamed_skipped.append(streaming_skipped.push(token_id));
+        }
+        streamed_skipped.append(streaming_skipped.finish());
+        CHECK(streamed_skipped == expected_skipped);
     }
 }
 
@@ -359,6 +375,15 @@ void test_byte_decode_vectors(
             std::cerr << "UTF-8 replacement decode golden mismatch for " << name << '\n';
             ++failures;
         }
+        jarvis::tokenizer::Qwen3IncrementalDecoder stream_decoder(tokenizer);
+        std::string streamed;
+        for (const std::uint32_t token_id : reference_ids) {
+            const std::string chunk = stream_decoder.push(token_id);
+            CHECK(jarvis::tokenizer::unicode::is_valid_utf8(chunk));
+            streamed.append(chunk);
+        }
+        streamed.append(stream_decoder.finish());
+        CHECK(streamed == expected);
     }
 }
 

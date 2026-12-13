@@ -2,6 +2,7 @@
 
 #include "../model/json_parser.h"
 #include "jarvis/tokenizer/byte_encoder.h"
+#include "jarvis/tokenizer/incremental_decoder.h"
 #include "jarvis/tokenizer/pre_tokenizer.h"
 #include "jarvis/tokenizer/tokenizer_error.h"
 #include "jarvis/tokenizer/unicode.h"
@@ -563,31 +564,12 @@ void Qwen3Tokenizer::encode_ordinary(
 std::string Qwen3Tokenizer::decode(
     const std::span<const std::uint32_t> token_ids,
     const bool skip_special_tokens) const {
+    Qwen3IncrementalDecoder decoder(*this, skip_special_tokens);
     std::string output;
-    std::vector<std::uint8_t> bytes;
-    const auto flush_bytes = [&output, &bytes]() {
-        output.append(unicode::decode_utf8_with_replacement(bytes));
-        bytes.clear();
-    };
     for (const std::uint32_t token_id : token_ids) {
-        if (token_id < id_to_token_.size()) {
-            const std::vector<std::uint8_t> decoded =
-                ByteEncoder::decode(id_to_token_[token_id]);
-            bytes.insert(bytes.end(), decoded.begin(), decoded.end());
-            continue;
-        }
-        const AddedToken* added = added_tokens_.find_by_id(token_id);
-        if (added == nullptr) {
-            throw TokenizerError("token ID " + std::to_string(token_id) +
-                                     " is outside the pinned Qwen3 vocabulary",
-                                 TokenizerErrorCode::unknown_token);
-        }
-        flush_bytes();
-        if (!skip_special_tokens || !added->special) {
-            output.append(added->content);
-        }
+        output.append(decoder.push(token_id));
     }
-    flush_bytes();
+    output.append(decoder.finish());
     return output;
 }
 

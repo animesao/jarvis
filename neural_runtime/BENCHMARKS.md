@@ -49,6 +49,36 @@ A Release run in this sandbox (Linux 6.1.158, GCC/G++ 12.2, CMake 4.5.1, Intel X
 
 These are unpaired measurements from one sandbox host; the reported throughput is only an observation for this fixed corpus and implementation. No other tokenizer implementation was benchmarked alongside it, so **no relative speed advantage is claimed**. The initial asset load includes SHA-256 checks, parsing, and BPE-table construction. Reruns depend on filesystem/cache state, compiler, host load, CPU, and build configuration.
 
+## H4 synthetic runtime and Python bridge benchmark
+
+`benchmarks/qwen3_runtime_benchmark.py` creates an isolated, temporary two-layer F32 Qwen3 fixture (hidden size 16, intermediate size 24, vocabulary 64, context 32; zero projection weights). It downloads no model or tokenizer, writes no repository assets, and is not used by application inference. The report separates runtime create/close, checkpoint model load, session create/close, prompt prefill, one-token cached forward, zero-token generation lifecycle/poll overhead (no forward), a six-token incremental request, raw ctypes entry-call overhead, capability/status JSON bridge queries, and accounted tensor-memory counters. Setup/reset is outside the timed forward operation; bridge measurements include Python/ctypes work as named and are not pure FFI subtraction.
+
+Reproduce on a Release build:
+
+```sh
+cmake -S neural_runtime -B neural_runtime/build/h4-bench \
+  -DCMAKE_BUILD_TYPE=Release -DJARVIS_BUILD_BENCHMARKS=ON
+cmake --build neural_runtime/build/h4-bench --parallel
+cmake --build neural_runtime/build/h4-bench --target jarvis_qwen3_runtime_benchmark
+```
+
+The script can also be run directly with an explicit built-library path and `--samples` / `--bridge-calls` arguments. H4's recorded run used GCC/G++ 12.2, CMake 4.5.1, Python 3.11.2, Linux 6.1.158+, Release, 9 primary median samples (27 for session/forward/zero-token/status queries), and 10,000 ctypes calls per raw-call sample:
+
+| Measurement (scope as named) | Median |
+|---|---:|
+| Runtime create + close | 0.150382 ms |
+| Synthetic checkpoint load (runtime already created) | 0.297479 ms |
+| Session create + close | 0.003707 ms |
+| Prompt prefill forward through Python bridge | 0.129952 ms |
+| Cached single-token forward through Python bridge | 0.062559 ms |
+| Zero-token generation lifecycle, no model forward | 0.025849 ms |
+| Six-token incremental generation end-to-end | 0.470108 ms |
+| Raw ctypes `jarvis_get_inference_api_version()` call | 106.3046 ns |
+| Capability JSON query through Python bridge | 0.006893 ms |
+| Runtime status JSON query through Python bridge | 0.009310 ms |
+
+For this fixture only, weights used 24,000 accounted bytes; session-prefill live accounting was 24,512 bytes; reset returned current usage to 24,000 bytes; lifetime peak was 28,368 bytes; allocation failures and final open session/generation/active counts were all zero. Tokenizer, text-generation, and official-checkpoint-ready gates remained false. These timings are a single sandbox observation, include the layers stated above, and must not be extrapolated to Qwen3-0.6B, production RAM/throughput, or a performance-improvement claim.
+
 ## Not measured
 
 No official model weights are available, so no model load/RAM footprint, prompt or generation throughput, CPU utilization during inference, KV-cache usage, Q8/Q4 result, GPU result, or inference benchmark has been measured. Stage G's synthetic one-layer decoder was not performance-benchmarked. No real-checkpoint performance or end-to-end speedup is claimed. The AVX2/FMA tensor microbenchmark and standalone tokenizer benchmark are not substitutes for model-level validation.

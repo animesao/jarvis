@@ -101,6 +101,7 @@ struct Tensor::Storage final {
             }
         } catch (...) {
             if (memory) {
+                memory->record_allocation_failure();
                 memory->release(bytes);
             }
             throw;

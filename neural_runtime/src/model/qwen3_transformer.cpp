@@ -163,6 +163,52 @@ std::shared_ptr<memory::MemoryManager> output_memory(
     return result;
 }
 
+Tensor concatenate_cache(const Tensor& past, const Tensor& current) {
+    const auto& past_shape = past.shape();
+    const auto& current_shape = current.shape();
+    if (past_shape.size() != 4U || current_shape.size() != 4U ||
+        past_shape[0] != current_shape[0] || past_shape[1] != current_shape[1] ||
+        past_shape[3] != current_shape[3] || past.type() != DataType::F32 ||
+        current.type() != DataType::F32) {
+        throw std::invalid_argument("Qwen3 KV cache tensors have incompatible shapes or dtypes");
+    }
+    if (past_shape[2] > std::numeric_limits<std::size_t>::max() - current_shape[2]) {
+        throw std::overflow_error("Qwen3 KV cache sequence length overflows size_t");
+    }
+    const std::size_t past_length = past_shape[2];
+    const std::size_t current_length = current_shape[2];
+    Tensor result = Tensor::allocate(
+        {past_shape[0], past_shape[1], past_length + current_length, past_shape[3]},
+        DataType::F32, output_memory(past, current));
+    for (std::size_t batch = 0; batch < past_shape[0]; ++batch) {
+        for (std::size_t head = 0; head < past_shape[1]; ++head) {
+            for (std::size_t position = 0; position < past_length; ++position) {
+                for (std::size_t dimension = 0; dimension < past_shape[3]; ++dimension) {
+                    const std::size_t destination =
+                        ((batch * past_shape[1] + head) * (past_length + current_length) +
+                         position) * past_shape[3] + dimension;
+                    const std::size_t source =
+                        ((batch * past_shape[1] + head) * past_length + position) *
+                        past_shape[3] + dimension;
+                    result.set(destination, past.get(source));
+                }
+            }
+            for (std::size_t position = 0; position < current_length; ++position) {
+                for (std::size_t dimension = 0; dimension < past_shape[3]; ++dimension) {
+                    const std::size_t destination =
+                        ((batch * past_shape[1] + head) * (past_length + current_length) +
+                         past_length + position) * past_shape[3] + dimension;
+                    const std::size_t source =
+                        ((batch * current_shape[1] + head) * current_length + position) *
+                        current_shape[3] + dimension;
+                    result.set(destination, current.get(source));
+                }
+            }
+        }
+    }
+    return result;
+}
+
 std::string layer_weight_prefix(const std::size_t index) {
     return "model.layers." + std::to_string(index) + ".";
 }
@@ -536,6 +582,19 @@ Tensor Qwen3DecoderLayer::forward(
     const Qwen3Weights& weights,
     const std::span<const std::size_t> position_ids,
     const std::span<const std::uint8_t> key_padding_mask) const {
+    return forward_with_cache(
+        hidden_states, weights, position_ids, nullptr, nullptr, position_ids,
+        key_padding_mask).hidden_states;
+}
+
+Qwen3DecoderLayerResult Qwen3DecoderLayer::forward_with_cache(
+    const Tensor& hidden_states,
+    const Qwen3Weights& weights,
+    const std::span<const std::size_t> position_ids,
+    const Tensor* const past_key,
+    const Tensor* const past_value,
+    const std::span<const std::size_t> key_position_ids,
+    const std::span<const std::uint8_t> key_padding_mask) const {
     try {
         require_valid(hidden_states, "decoder hidden states");
         const Qwen3Config& config = weights.config();
@@ -557,12 +616,68 @@ Tensor Qwen3DecoderLayer::forward(
         const std::size_t batch_size = hidden_states.shape()[0];
         const std::size_t sequence_length = hidden_states.shape()[1];
         validate_position_ids(position_ids, batch_size, sequence_length, "position_ids");
+        if ((past_key == nullptr) != (past_value == nullptr)) {
+            throw std::invalid_argument("Qwen3 past_key and past_value must be supplied together");
+        }
+        std::size_t past_length = 0U;
+        if (past_key != nullptr) {
+            require_valid(*past_key, "past key");
+            require_valid(*past_value, "past value");
+            if (past_key->rank() != 4U || past_value->rank() != 4U ||
+                past_key->type() != DataType::F32 || past_value->type() != DataType::F32 ||
+                past_key->shape() != past_value->shape() ||
+                past_key->shape()[0] != batch_size ||
+                past_key->shape()[1] != config.num_key_value_heads ||
+                past_key->shape()[3] != config.head_dim) {
+                throw std::invalid_argument(
+                    "Qwen3 past K/V must be matching F32 [B,NKV,S_past,D] tensors");
+            }
+            past_length = past_key->shape()[2];
+            const auto past_memory = past_key->memory_manager();
+            const auto past_value_memory = past_value->memory_manager();
+            if ((past_memory && weight_memory && past_memory != weight_memory) ||
+                (past_value_memory && weight_memory && past_value_memory != weight_memory) ||
+                (past_memory && past_value_memory && past_memory != past_value_memory)) {
+                throw Qwen3TransformerError(
+                    "decoder KV cache and weights must share one MemoryManager for complete accounting");
+            }
+        }
+        if (past_length > std::numeric_limits<std::size_t>::max() - sequence_length) {
+            throw std::overflow_error("Qwen3 total key sequence length overflows size_t");
+        }
+        const std::size_t key_length = past_length + sequence_length;
+        if (key_length > config.max_position_embeddings) {
+            throw std::out_of_range("Qwen3 sequence exceeds max_position_embeddings");
+        }
+        std::vector<std::size_t> default_query_positions;
+        std::span<const std::size_t> effective_query_positions = position_ids;
+        if (effective_query_positions.empty() && past_length != 0U) {
+            default_query_positions.resize(sequence_length);
+            for (std::size_t index = 0U; index < sequence_length; ++index) {
+                default_query_positions[index] = past_length + index;
+            }
+            effective_query_positions = default_query_positions;
+        }
+        validate_position_ids(effective_query_positions, batch_size, sequence_length,
+                              "position_ids");
+        validate_position_ids(key_position_ids, batch_size, key_length,
+                              "key_position_ids");
         for (std::size_t batch = 0; batch < batch_size; ++batch) {
             for (std::size_t index = 0; index < sequence_length; ++index) {
                 const std::size_t position = position_at(
-                    position_ids, batch, index, sequence_length, 0U);
+                    effective_query_positions, batch, index, sequence_length, past_length);
                 if (position >= config.max_position_embeddings) {
                     throw std::out_of_range("Qwen3 position ID exceeds max_position_embeddings");
+                }
+            }
+            if (!key_position_ids.empty()) {
+                for (std::size_t index = 0; index < key_length; ++index) {
+                    const std::size_t position = position_at(
+                        key_position_ids, batch, index, key_length, 0U);
+                    if (position >= config.max_position_embeddings) {
+                        throw std::out_of_range(
+                            "Qwen3 key position ID exceeds max_position_embeddings");
+                    }
                 }
             }
         }
@@ -598,15 +713,24 @@ Tensor Qwen3DecoderLayer::forward(
             key, weights.get(attention_prefix + "k_norm.weight"), epsilon);
         Qwen3RotaryEmbeddings embeddings = qwen3_rope_embeddings(
             batch_size, sequence_length, config.head_dim, config.rope_theta,
-            position_ids, weight_memory);
+            effective_query_positions, weight_memory);
         apply_qwen3_rope_in_place(query, key, embeddings);
 
         const Tensor query_heads = query.transpose(1, 2);
-        const Tensor key_heads = key.transpose(1, 2);
-        const Tensor value_heads = value.transpose(1, 2);
-        const Qwen3AttentionMask mask{position_ids, position_ids, key_padding_mask};
+        const Tensor current_key_heads = key.transpose(1, 2);
+        const Tensor current_value_heads = value.transpose(1, 2);
+        Tensor key_cache = past_key == nullptr
+            ? current_key_heads : concatenate_cache(*past_key, current_key_heads);
+        Tensor value_cache = past_value == nullptr
+            ? current_value_heads : concatenate_cache(*past_value, current_value_heads);
+        std::span<const std::size_t> attention_key_positions = key_position_ids;
+        if (past_length == 0U && attention_key_positions.empty()) {
+            attention_key_positions = effective_query_positions;
+        }
+        const Qwen3AttentionMask mask{
+            effective_query_positions, attention_key_positions, key_padding_mask};
         Qwen3AttentionResult attention = qwen3_grouped_query_attention(
-            query_heads, key_heads, value_heads, mask, false);
+            query_heads, key_cache, value_cache, mask, false);
         const Tensor sequence_major = attention.output.transpose(1, 2);
         const Tensor flattened = tensor::ops::contiguous_copy(sequence_major).reshape(
             {batch_size, sequence_length, query_projection_size});
@@ -624,7 +748,9 @@ Tensor Qwen3DecoderLayer::forward(
             weights.get(mlp_prefix + "gate_proj.weight"),
             weights.get(mlp_prefix + "up_proj.weight"),
             weights.get(mlp_prefix + "down_proj.weight"));
-        return tensor::ops::residual_add(attention_residual, feed_forward);
+        Tensor output = tensor::ops::residual_add(attention_residual, feed_forward);
+        return Qwen3DecoderLayerResult{
+            std::move(output), std::move(key_cache), std::move(value_cache)};
     } catch (const std::bad_alloc&) {
         throw Qwen3TransformerError(
             "Qwen3 decoder layer exhausted the shared memory budget or system memory");

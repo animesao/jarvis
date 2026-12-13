@@ -2,11 +2,12 @@
 
 ## Scope
 
-Stage G adds a standalone C++20 math API and an independently callable **single Qwen3 decoder layer**. It does not make the whole Qwen3-0.6B model executable: there is no 28-layer loop, top-level embedding-to-logits model, model lifecycle, C ABI inference entry point, generation, or application integration. The legacy Python inference path remains unchanged.
+Stage G adds a standalone C++20 math API and an independently callable **single Qwen3 decoder layer**. Stage H1 composes that layer into a config-driven embedding-to-logits model with per-layer KV caching and deterministic greedy token-ID generation. Stage H2 adds a validated model lifecycle and versioned C API plus an explicitly experimental Python token-ID bridge. H1/H2 tests use small synthetic parameters only; they do not validate Qwen3-0.6B weights. The legacy Python inference path remains unchanged and does not call the bridge.
 
-- Public API: `include/jarvis/model/qwen3_transformer.h`
-- Implementation: `src/model/qwen3_transformer.cpp`
+- Standalone operation/layer API: `include/jarvis/model/qwen3_transformer.h`, implemented in `src/model/qwen3_transformer.cpp`
+- Full-model API: `include/jarvis/model/qwen3_model.h`, implemented in `src/model/qwen3_model.cpp`
 - Tensor primitives: `include/jarvis/tensor/ops.h`
+- Full-model mapping/cache/generation details: [`QWEN3_MODEL.md`](QWEN3_MODEL.md)
 
 The C++ implementation has no PyTorch or Transformers dependency. Those packages are used only by the development-only numerical-fixture generator.
 
@@ -60,7 +61,7 @@ A = X + o_proj(GQA(RoPE(QRMS(q_proj(RMSNorm(X)))),
 Y = A + down_proj(SiLU(gate_proj(RMSNorm(A))) * up_proj(RMSNorm(A)))
 ```
 
-The implementation computes the shared input normalization once, then Q/K/V projections; applies the Q/K head norms before RoPE; uses the config's query/KV head counts and head dimension; and applies attention and MLP residuals in the reference order. Attention is full-context causal with an optional key-padding mask. It does not maintain a KV cache.
+The implementation computes the shared input normalization once, then Q/K/V projections; applies the Q/K head norms before RoPE; uses the config's query/KV head counts and head dimension; and applies attention and MLP residuals in the reference order. `forward` evaluates full-context causal attention with an optional key-padding mask. `forward_with_cache` accepts past F32 K/V and returns extended per-layer cache tensors; `Qwen3Model` owns and updates those tensors transactionally.
 
 Example for an already-materialized checkpoint and caller-supplied hidden states:
 
@@ -87,6 +88,6 @@ Position arrays can be shared `[S]` or batch-specific `[B,S]`. A nonzero key-pad
 
 ## Boundaries
 
-This API is not a full inference API and does not imply that an official Qwen3 checkpoint has been loaded or run. Normal native tests create a small synthetic Safetensors checkpoint and compare a complete one-layer output against a checked-in pinned-reference fixture. See [`ATTENTION.md`](ATTENTION.md) and [`NUMERICAL_VALIDATION.md`](NUMERICAL_VALIDATION.md).
+The standalone decoder-layer API in this document is not the full inference entry point. `Qwen3Model` now provides the configured embedding-to-logits path and synthetic-validated cache/greedy generation; its contract and mapping are documented in [`QWEN3_MODEL.md`](QWEN3_MODEL.md). The layer and model tests use synthetic Safetensors checkpoints and do not imply that an official Qwen3 checkpoint has been loaded or run. See [`ATTENTION.md`](ATTENTION.md) and [`NUMERICAL_VALIDATION.md`](NUMERICAL_VALIDATION.md) for operation and tolerance details.
 
-Still out of scope: a full configured layer stack, model input embedding/prompt-to-hidden pipeline, final normalization/logits/LM head, generation/sampling, KV cache, streaming, C ABI inference, Python/desktop/web integration, quantization, CUDA, and model-level performance claims. The runtime status still reports `model_loaded: false`.
+Still out of scope: official-checkpoint inference/compatibility, Native text replies through the Python-brain/Desktop/Web contract, stop strings, non-greedy sampling, quantization, CUDA, and model-level performance claims. H5 adds an experimental pinned tokenizer/template C API and incremental decoded-text stream over the token generator, but application chat remains gated on independent tokenizer provenance and official-checkpoint validation. A fresh runtime reports `model_loaded: false`; the C API changes it only after successful local checkpoint materialization and full model validation.

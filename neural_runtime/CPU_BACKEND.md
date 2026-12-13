@@ -11,7 +11,7 @@
 
 ## Not implemented
 
-There are no AVX2 kernels for elementwise ops, softmax, RMSNorm, or BF16; no CPU thread pool, thread-count setting, or quantized dot products. Stage G can execute one decoder layer, but the complete model is not wired for inference. The optional synthetic matrix microbenchmark exists; no decoder/model-level throughput benchmark has run. Fast matrix kernels are not evidence of a complete optimized inference runtime.
+There are no AVX2 kernels for elementwise ops, softmax, RMSNorm, or BF16; no CPU thread pool, thread-count setting, or quantized dot products. H1's configured full-model API and H3's Native adapter can exercise the token-ID runtime, but no decoder/model-level throughput benchmark has run and H3 does not provide application text generation. The optional synthetic matrix microbenchmark is not an inference benchmark; fast matrix kernels are not evidence of optimized model throughput.
 
 ## Next CPU work
 

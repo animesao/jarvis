@@ -6,8 +6,9 @@ __pycache__/
 venv/
 .env
 
-# Скачанные ассеты (модели, голоса) — восстанавливаются через setup_assets.py
+# Скачанные ассеты и verified archive/file cache — не входят в Git
 assets/
+.asset-cache/
 
 # Большие локальные checkpoint/JRM файлы не попадают в Git
 models/

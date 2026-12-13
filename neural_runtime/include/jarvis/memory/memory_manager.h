@@ -20,11 +20,19 @@ public:
     void release(std::size_t bytes) noexcept;
 
     [[nodiscard]] std::size_t used_bytes() const noexcept;
+    [[nodiscard]] std::size_t peak_used_bytes() const noexcept;
     [[nodiscard]] std::size_t limit_bytes() const noexcept;
+    [[nodiscard]] std::size_t allocation_failures() const noexcept;
+
+    // Records a system allocator failure that occurred after a successful
+    // reservation. Budget rejections are counted by try_reserve itself.
+    void record_allocation_failure() noexcept;
 
 private:
     const std::size_t limit_bytes_;
     std::atomic<std::size_t> used_bytes_{0};
+    std::atomic<std::size_t> peak_used_bytes_{0};
+    std::atomic<std::size_t> allocation_failures_{0};
 };
 
 }  // namespace jarvis::memory

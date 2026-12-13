@@ -2,7 +2,7 @@
 
 ## Stage F result
 
-Stage F's native tokenizer and prompt renderer are implemented and checked against the pinned Qwen3-0.6B assets and checked-in reference goldens. The tokenizer/template remain standalone and are not connected to a model input pipeline. Stage G separately adds one callable C++ decoder layer, but the native runtime still has no full-model or generation pipeline; `model_loaded` remains `false`, the C ABI v1 is unchanged, and the application does not call this tokenizer.
+Stage F's native tokenizer and prompt renderer are implemented and checked against the pinned profile, local asset hash manifest, and checked-in reference goldens. H5 exposes them through additive C ABI and experimental Python bridge calls and connects incremental generated token IDs to UTF-8 text chunks. The H3 Native application adapter still does not use this boundary for `reply(messages, language)`; the app remains fail-closed until every tokenizer file is independently verified against the immutable revision and the official model checkpoint is validated. The native runtime starts with `model_loaded: false` and changes it only after a local model has been fully loaded and validated. See [`APPLICATION_INTEGRATION.md`](APPLICATION_INTEGRATION.md) for current app-level scope.
 
 Tokenizer source: [`Qwen/Qwen3-0.6B`](https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca), revision `c1899de289a04d12100db370d81485cdf75e47ca`.
 
@@ -41,4 +41,4 @@ No BOS/EOS token is automatically inserted for this profile. Prompt rendering is
 - `JARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=ON` makes CMake fail if official local assets are missing; without it, the asset integration test is reported as skipped when assets are absent. The unit suite always runs.
 - Golden provenance and the offline regeneration command are recorded in [`TOKENIZER_IMPLEMENTATION.md`](TOKENIZER_IMPLEMENTATION.md) and `tests/golden/qwen3_0.6b_reference.json`.
 
-The tokenizer and prompt renderer do not make `neural_runtime` an LLM. Stage G provides only an independent one-layer decoder API; the complete model stack, sampling, KV cache, generation, app integration, and model-level inference benchmarking remain unimplemented/out of scope.
+The experimental H5 C ABI/Python bridge provides tokenizer loading, exact pinned chat-template rendering, prompt encoding, and greedy decoded-text streaming with incremental UTF-8 replacement behavior. This is not a production application path: the Native adapter does not route Desktop/Web chat through it, sampling beyond greedy and stop strings are not implemented, immutable-revision provenance of all supplied tokenizer files is still outstanding, and no official checkpoint has been validated. Native text/chat readiness therefore remains false.

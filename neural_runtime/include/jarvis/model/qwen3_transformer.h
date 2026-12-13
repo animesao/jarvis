@@ -88,6 +88,14 @@ JARVIS_NATIVE_API void qwen3_causal_masked_softmax_in_place(
     const tensor::Tensor& up_weight,
     const tensor::Tensor& down_weight);
 
+struct JARVIS_NATIVE_API Qwen3DecoderLayerResult final {
+    tensor::Tensor hidden_states;
+    // Logical layout is [B,NKV,S_key,D]. These tensors may be strided views;
+    // callers that retain them as a cache must preserve Tensor ownership.
+    tensor::Tensor key_cache;
+    tensor::Tensor value_cache;
+};
+
 class JARVIS_NATIVE_API Qwen3DecoderLayer final {
 public:
     explicit Qwen3DecoderLayer(std::size_t layer_index) noexcept;
@@ -100,6 +108,20 @@ public:
         const tensor::Tensor& hidden_states,
         const Qwen3Weights& weights,
         std::span<const std::size_t> position_ids = {},
+        std::span<const std::uint8_t> key_padding_mask = {}) const;
+
+    // Incremental variant. Q/K/V are computed for the new hidden states, while
+    // past_key and past_value use [B,NKV,S_past,D] and are concatenated with
+    // this step's rotated keys and values before attention. key_position_ids,
+    // when supplied, describes all cached and current keys. Returned cache
+    // tensors contain both past and current K/V; input caches are not mutated.
+    [[nodiscard]] Qwen3DecoderLayerResult forward_with_cache(
+        const tensor::Tensor& hidden_states,
+        const Qwen3Weights& weights,
+        std::span<const std::size_t> position_ids = {},
+        const tensor::Tensor* past_key = nullptr,
+        const tensor::Tensor* past_value = nullptr,
+        std::span<const std::size_t> key_position_ids = {},
         std::span<const std::uint8_t> key_padding_mask = {}) const;
 
     [[nodiscard]] std::size_t layer_index() const noexcept;

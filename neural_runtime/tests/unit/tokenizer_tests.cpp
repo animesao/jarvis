@@ -1,5 +1,6 @@
 #include "jarvis/tokenizer/bpe.h"
 #include "jarvis/tokenizer/byte_encoder.h"
+#include "jarvis/tokenizer/incremental_decoder.h"
 #include "jarvis/tokenizer/pre_tokenizer.h"
 #include "jarvis/tokenizer/special_tokens.h"
 #include "jarvis/tokenizer/tokenizer_config.h"
@@ -92,6 +93,54 @@ void test_unicode_and_byte_encoder() {
     const std::array<std::uint8_t, 3> ill_formed_bytes{{0xe2U, 0x28U, 0xa1U}};
     CHECK(decode_utf8_with_replacement(ill_formed_bytes) ==
           "\xef\xbf\xbd(\xef\xbf\xbd");
+}
+
+void test_incremental_utf8_decoder() {
+    using jarvis::tokenizer::IncrementalUtf8Decoder;
+    using jarvis::tokenizer::unicode::decode_utf8_with_replacement;
+
+    const std::vector<std::vector<std::uint8_t>> samples{
+        {},
+        {'H', 'i', ' ', 0xf0U, 0x9fU, 0x8cU, 0x8dU, '!'},
+        {0xe2U, 0x28U, 0xa1U},
+        {0xe2U, 0x82U, 0x28U, 0xa1U},
+        {0xf0U, 0x90U, 0x80U, 0x28U},
+        {0xe2U, 0x82U},
+        {0xe0U, 0x80U, 0x80U},
+        {0xf0U, 0x90U, 0x80U},
+        {0xffU, ' ', 0xc3U, 0xa9U},
+    };
+    for (const auto& bytes : samples) {
+        const std::string expected = decode_utf8_with_replacement(bytes);
+        const std::size_t split_count = bytes.empty() ? 0U : bytes.size() - 1U;
+        const std::size_t partitions = static_cast<std::size_t>(1U) << split_count;
+        for (std::size_t mask = 0U; mask < partitions; ++mask) {
+            IncrementalUtf8Decoder decoder;
+            std::string actual;
+            const std::span<const std::uint8_t> view(bytes);
+            std::size_t begin = 0U;
+            for (std::size_t boundary = 1U; boundary <= bytes.size(); ++boundary) {
+                const bool split = boundary == bytes.size() ||
+                    ((mask & (static_cast<std::size_t>(1U) << (boundary - 1U))) != 0U);
+                if (!split) {
+                    continue;
+                }
+                actual.append(decoder.feed(view.subspan(begin, boundary - begin)));
+                begin = boundary;
+            }
+            actual.append(decoder.finish());
+            CHECK(actual == expected);
+            CHECK(decoder.finish().empty());
+        }
+    }
+
+    IncrementalUtf8Decoder flushed;
+    const std::array<std::uint8_t, 1> incomplete{{0xe2U}};
+    CHECK(flushed.feed(incomplete).empty());
+    CHECK(flushed.flush_incomplete() == "\xef\xbf\xbd");
+    const std::array<std::uint8_t, 1> punctuation{{'!'}};
+    CHECK(flushed.feed(punctuation) == "!");
+    CHECK(flushed.finish().empty());
 }
 
 void test_qwen3_pre_tokenizer() {
@@ -262,6 +311,7 @@ void test_tokenizer_config_parsing() {
 
 int main() {
     test_unicode_and_byte_encoder();
+    test_incremental_utf8_decoder();
     test_qwen3_pre_tokenizer();
     test_ranked_bpe();
     test_added_token_metadata_and_matching();

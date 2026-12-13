@@ -211,6 +211,7 @@ done
 for voice in ru_RU-irina-medium en_US-lessac-medium; do
   [[ -s "$asset_root/piper-voices/$voice.onnx" ]]
   [[ -s "$asset_root/piper-voices/$voice.onnx.json" ]]
+  [[ -s "$asset_root/piper-voices/$voice.MODEL_CARD" ]]
 done
 assets_status='passed'
 

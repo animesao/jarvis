@@ -42,6 +42,10 @@ class DiagnosticsTests(unittest.TestCase):
             (voices / f"{voice_name}.onnx.json").write_text(
                 json.dumps(metadata), encoding="utf-8"
             )
+            (voices / f"{voice_name}.MODEL_CARD").write_text(
+                "# Test voice\n\n## Dataset\n\nTest data.\n\n## Training\n\nTest training.\n",
+                encoding="utf-8",
+            )
 
     def test_source_and_frozen_windows_linux_resource_roots_are_resolved_safely(self) -> None:
         self.assertEqual(diagnostics._resource_root(), Path(__file__).resolve().parents[1])
@@ -111,6 +115,21 @@ class DiagnosticsTests(unittest.TestCase):
 
         self.assertFalse(diagnostics._valid_piper_pair(self.root, "ru"))
         self.assertTrue(diagnostics._valid_piper_pair(self.root, "en"))
+
+    def test_piper_model_card_is_required_and_must_include_dataset_and_training(self) -> None:
+        voice_name = diagnostics._PIPER_VOICES["ru"]
+        card_path = self.root / "assets" / "piper-voices" / f"{voice_name}.MODEL_CARD"
+        card_path.unlink()
+        self.assertFalse(diagnostics._valid_piper_pair(self.root, "ru"))
+
+        card_path.write_text("# Card without provenance sections\n", encoding="utf-8")
+        self.assertFalse(diagnostics._valid_piper_pair(self.root, "ru"))
+
+        card_path.write_text(
+            "## Dataset\n\nDataset text.\n\n## Training\n\nTraining text.\n",
+            encoding="utf-8",
+        )
+        self.assertTrue(diagnostics._valid_piper_pair(self.root, "ru"))
 
     def test_x64_portaudio_architecture_includes_windows_arm64_emulation_only(self) -> None:
         with (

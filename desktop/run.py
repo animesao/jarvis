@@ -11,6 +11,7 @@ import argparse
 import os
 import sys
 import threading
+import uuid
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
@@ -20,14 +21,21 @@ if _ROOT not in sys.path:
 
 def text_mode(cfg: dict, lang: str) -> None:
     """Терминальный диалог: навыки + LLM, без микрофона/динамиков."""
+    from ai_backends.contracts import BackendError
     from brain import get_brain
     from desktop import skills
     from desktop.stt import normalize  # noqa: F401
 
-    brain = get_brain()
+    try:
+        brain = get_brain()
+    except BackendError as error:
+        print(f"Ошибка конфигурации бэкенда [{error.category.value}]: "
+              f"{error.diagnostic_message}")
+        return
     print("J.A.R.V.I.S. (текстовый режим). Команды: время, дата, погода, "
           "открой <сайт>. «выход» — закрыть.\n")
     history: list[dict] = []
+    conversation_id = f"text-{uuid.uuid4().hex}"
     while True:
         try:
             you = input("Вы: ").strip()
@@ -40,14 +48,39 @@ def text_mode(cfg: dict, lang: str) -> None:
             break
         answer = skills.try_skill(you, lang)
         if answer is None:
-            history.append({"role": "user", "content": you})
-            history = history[-12:]
+            request_history = history + [{"role": "user", "content": you}]
             try:
-                answer = brain.reply(history, language=lang)
-                history.append({"role": "assistant", "content": answer})
-            except Exception as e:  # noqa: BLE001
-                answer = f"Ошибка ядра: {e}"
+                answer = brain.reply(
+                    request_history[-12:],
+                    language=lang,
+                    conversation_id=conversation_id,
+                )
+                history = (request_history + [{"role": "assistant", "content": answer}])[-12:]
+            except BackendError as error:
+                execution = getattr(brain, "last_request", {})
+                if not isinstance(execution, dict):
+                    execution = {}
+                provider = execution.get("provider") or (
+                    getattr(brain, "backend", None)
+                    if error.backend == "python"
+                    else "native"
+                )
+                print(
+                    f"[backend] request failed backend={error.backend} provider={provider} "
+                    f"category={error.category.value} detail={error.diagnostic_message}"
+                )
+                if error.backend == "python":
+                    answer = f"Ошибка ядра: {error.diagnostic_message}"
+                else:
+                    answer = error.message_for(lang)
+            except Exception as error:  # noqa: BLE001 - keep unexpected failures visible
+                answer = f"Ошибка ядра: {error}"
         print(f"Джарвис: {answer}\n")
+    try:
+        brain.close_conversation(conversation_id)
+    except BackendError as error:
+        print(f"Ошибка закрытия сессии [{error.category.value}]: "
+              f"{error.diagnostic_message}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -76,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     # Keep even the brain/backend modules out of the diagnostics startup path.
+    from ai_backends.contracts import BackendError
     from brain import get_brain, load_config, save_config
 
     cfg = load_config()
@@ -93,7 +127,15 @@ def main(argv: list[str] | None = None) -> int:
         if sys.stdout is not None:
             print(f"[jarvis] {msg}", flush=True)
 
-    assistant = JarvisAssistant(cfg, log=log)
+    try:
+        app_brain = get_brain()
+        assistant = JarvisAssistant(cfg, log=log, brain=app_brain)
+    except BackendError as error:
+        log(f"❌ Backend configuration failed [{error.category.value}]: "
+            f"{error.diagnostic_message}")
+        return 2
+
+    log(f"🧠 Выбранный бэкенд: {app_brain.backend_identity}")
 
     # Проверка обновлений работает в фоне и не задерживает запуск ассистента.
     from desktop.update_checker import start_startup_update_check
@@ -103,10 +145,19 @@ def main(argv: list[str] | None = None) -> int:
     # прогрев ядра в фоне, чтобы первая команда не ждала
     def warm() -> None:
         try:
-            get_brain().load()
-            log(f"🧠 Ядро готово (бэкенд: {get_brain().backend})")
-        except Exception as e:  # noqa: BLE001
-            log(f"⚠ Ядро не готово: {e}")
+            app_brain.load()
+            status = app_brain.status
+            log(
+                f"🧠 Backend ready (selected={status.identity}, provider={status.provider}, "
+                f"state={status.state})"
+            )
+        except BackendError as error:
+            log(
+                f"⚠ Backend not ready (selected={app_brain.backend_identity}, "
+                f"category={error.category.value}): {error.diagnostic_message}"
+            )
+        except Exception as error:  # noqa: BLE001 - retain startup diagnostic
+            log(f"⚠ Ядро не готово: {type(error).__name__}: {error}")
 
     threading.Thread(target=warm, daemon=True).start()
 
@@ -116,7 +167,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             threading.Event().wait()
         except KeyboardInterrupt:
+            pass
+        finally:
             assistant.stop()
+            app_brain.close()
         return 0
 
     try:
@@ -129,6 +183,11 @@ def main(argv: list[str] | None = None) -> int:
 
     def on_quit() -> None:
         save_config(cfg)
+        try:
+            app_brain.close()
+        except BackendError as error:
+            log(f"⚠ Backend shutdown category={error.category.value}: "
+                f"{error.diagnostic_message}")
         os._exit(0)
 
     run_tray(assistant, cfg, on_quit)

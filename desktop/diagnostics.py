@@ -61,12 +61,12 @@ _CHECK_MESSAGES = {
         "English Vosk model files are missing or incomplete.",
     ),
     "assets.piper.ru": (
-        "Russian Piper model and metadata are present and valid.",
-        "Russian Piper model or metadata is missing or invalid.",
+        "Russian Piper model, metadata, and MODEL_CARD are present and valid.",
+        "Russian Piper model, metadata, or MODEL_CARD is missing or invalid.",
     ),
     "assets.piper.en": (
-        "English Piper model and metadata are present and valid.",
-        "English Piper model or metadata is missing or invalid.",
+        "English Piper model, metadata, and MODEL_CARD are present and valid.",
+        "English Piper model, metadata, or MODEL_CARD is missing or invalid.",
     ),
     "runtime.portaudio": (
         "A 64-bit x86 PortAudio library loaded without opening audio devices.",
@@ -129,7 +129,29 @@ def _valid_packaged_config(root: Path) -> bool:
     )
     if any(not isinstance(config.get(key), str) or not config[key] for key in required_strings):
         return False
-    if config["backend"] not in {"auto", "ollama", "transformers"}:
+    if config["backend"] not in {"auto", "ollama", "transformers", "python", "native"}:
+        return False
+    if config.get("python_provider", "auto") not in {"auto", "ollama", "transformers"}:
+        return False
+    for key in ("native_library", "native_model_path"):
+        value = config.get(key, "")
+        if not isinstance(value, str) or "\0" in value:
+            return False
+    native_model_id = config.get("native_model_id", "Qwen/Qwen3-0.6B")
+    if not isinstance(native_model_id, str) or not native_model_id.strip():
+        return False
+    native_memory_limit = config.get("native_memory_limit_bytes", 0)
+    if (
+        isinstance(native_memory_limit, bool)
+        or not isinstance(native_memory_limit, int)
+        or not 0 <= native_memory_limit <= (1 << 64) - 1
+    ):
+        return False
+    if (
+        config["backend"] == "native"
+        and config["native_model_path"].strip()
+        and not os.path.isabs(os.path.expanduser(config["native_model_path"]))
+    ):
         return False
     if config["language"] not in {"ru", "en"}:
         return False
@@ -166,15 +188,23 @@ def _vosk_model_present(root: Path, language: str) -> bool:
 
 def _valid_piper_pair(root: Path, language: str) -> bool:
     voice_dir = root / "assets" / "piper-voices"
-    model = voice_dir / f"{_PIPER_VOICES[language]}.onnx"
-    metadata_path = voice_dir / f"{_PIPER_VOICES[language]}.onnx.json"
+    voice_name = _PIPER_VOICES[language]
+    model = voice_dir / f"{voice_name}.onnx"
+    metadata_path = voice_dir / f"{voice_name}.onnx.json"
+    card_path = voice_dir / f"{voice_name}.MODEL_CARD"
     try:
         if not model.is_file() or model.stat().st_size <= 0:
             return False
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        card = card_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError, json.JSONDecodeError):
         return False
-    if not isinstance(metadata, dict):
+    if not isinstance(metadata, dict) or not card.strip():
+        return False
+    if any(
+        re.search(rf"(?im)^\s*#+\s*{heading}\s*$", card) is None
+        for heading in ("Dataset", "Training")
+    ):
         return False
 
     audio = metadata.get("audio")

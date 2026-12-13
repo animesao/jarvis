@@ -255,6 +255,9 @@ void validate_qwen3_tensors(const Qwen3Config& config,
     const auto output_head = by_name.find("lm_head.weight");
     if (!config.tie_word_embeddings || output_head != by_name.end()) {
         require_shape(by_name, "lm_head.weight", {config.vocab_size, config.hidden_size});
+    } else if (tensors.size() != minimum_count) {
+        throw Qwen3CheckpointError(
+            "checkpoint contains an unexpected tensor while tied lm_head.weight is omitted");
     }
     if (config.tie_word_embeddings && output_head != by_name.end()) {
         const SafetensorsTensor embedding = checkpoint.tensor("model.embed_tokens.weight");

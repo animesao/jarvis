@@ -57,6 +57,7 @@ def run_tray(assistant, config: dict, on_quit) -> None:
             toggle_listen,
             checked=lambda item: assistant.listening,
         ),
+        MenuItem(lambda item: assistant.backend_label, lambda item: None, enabled=False),
         Menu.SEPARATOR,
         MenuItem("Русский", set_lang("ru"),
                  checked=lambda item: assistant.lang == "ru"),

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(JarvisNativeRuntime VERSION 0.1.0 LANGUAGES C CXX)
 
 option(JARVIS_BUILD_TESTS "Build native runtime unit and ABI smoke tests" ON)
-option(JARVIS_BUILD_BENCHMARKS "Build synthetic CPU matrix-kernel benchmark tools" OFF)
+option(JARVIS_BUILD_BENCHMARKS "Build optional native and synthetic runtime benchmark tools" OFF)
 option(JARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS
     "Fail CMake configuration unless pinned Qwen3 tokenizer integration assets are present" OFF)
 set(JARVIS_QWEN3_TOKENIZER_ASSET_DIR
@@ -29,6 +29,7 @@ add_library(jarvis_native SHARED
     src/model/json_parser.cpp
     src/model/qwen3_checkpoint.cpp
     src/model/qwen3_config.cpp
+    src/model/qwen3_model.cpp
     src/model/qwen3_weights.cpp
     src/model/qwen3_transformer.cpp
     src/model/safetensors.cpp
@@ -38,6 +39,7 @@ add_library(jarvis_native SHARED
     src/tokenizer/bpe.cpp
     src/tokenizer/byte_encoder.cpp
     src/tokenizer/chat_template.cpp
+    src/tokenizer/incremental_decoder.cpp
     src/tokenizer/pre_tokenizer.cpp
     src/tokenizer/qwen3_tokenizer.cpp
     src/tokenizer/sha256.cpp
@@ -87,6 +89,7 @@ endif()
 if(JARVIS_BUILD_TESTS)
     include(CTest)
     enable_testing()
+    find_package(Threads REQUIRED)
 
     add_executable(jarvis_runtime_tests tests/unit/runtime_tests.cpp)
     target_link_libraries(jarvis_runtime_tests PRIVATE Jarvis::Native)
@@ -115,6 +118,25 @@ if(JARVIS_BUILD_TESTS)
     add_executable(jarvis_c_api_smoke tests/unit/c_api_smoke.c)
     target_link_libraries(jarvis_c_api_smoke PRIVATE Jarvis::Native)
     add_test(NAME jarvis_c_api_smoke COMMAND jarvis_c_api_smoke)
+
+    add_executable(jarvis_c_api_model_tests tests/unit/c_api_model_tests.cpp)
+    target_link_libraries(jarvis_c_api_model_tests PRIVATE Jarvis::Native Threads::Threads)
+    target_compile_definitions(jarvis_c_api_model_tests PRIVATE
+        JARVIS_QWEN3_TOKENIZER_ASSET_DIR="${JARVIS_QWEN3_TOKENIZER_ASSET_DIR}")
+    target_compile_features(jarvis_c_api_model_tests PRIVATE cxx_std_20)
+    set_target_properties(jarvis_c_api_model_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_c_api_model_tests COMMAND jarvis_c_api_model_tests)
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME jarvis_python_bridge_tests
+            COMMAND ${CMAKE_COMMAND} -E env
+                "JARVIS_NATIVE_LIBRARY=$<TARGET_FILE:jarvis_native>"
+                "JARVIS_QWEN3_TOKENIZER_ASSET_DIR=${JARVIS_QWEN3_TOKENIZER_ASSET_DIR}"
+                "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/.."
+                ${Python3_EXECUTABLE} -m unittest discover
+                -s ${CMAKE_CURRENT_SOURCE_DIR}/tests/python -p test_*.py)
+    endif()
 
     add_executable(jarvis_tokenizer_tests tests/unit/tokenizer_tests.cpp)
     target_link_libraries(jarvis_tokenizer_tests PRIVATE Jarvis::Native)
@@ -168,6 +190,13 @@ if(JARVIS_BUILD_TESTS)
     add_test(NAME jarvis_qwen3_decoder_layer_tests
         COMMAND jarvis_qwen3_decoder_layer_tests)
 
+    add_executable(jarvis_qwen3_model_tests
+        tests/unit/qwen3_model_tests.cpp)
+    target_link_libraries(jarvis_qwen3_model_tests PRIVATE Jarvis::Native)
+    target_compile_features(jarvis_qwen3_model_tests PRIVATE cxx_std_20)
+    set_target_properties(jarvis_qwen3_model_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_qwen3_model_tests COMMAND jarvis_qwen3_model_tests)
+
     add_executable(jarvis_qwen3_tokenizer_integration_tests
         tests/integration/qwen3_tokenizer_integration_tests.cpp
         src/model/json_parser.cpp)
@@ -187,6 +216,19 @@ if(JARVIS_BUILD_TESTS)
 endif()
 
 if(JARVIS_BUILD_BENCHMARKS)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_custom_target(jarvis_qwen3_runtime_benchmark
+            COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/qwen3_runtime_benchmark.py"
+                --library "$<TARGET_FILE:jarvis_native>"
+            DEPENDS jarvis_native
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+            USES_TERMINAL
+            VERBATIM
+        )
+    endif()
+
     add_executable(jarvis_matrix_benchmark benchmarks/matrix_benchmark.cpp)
     target_link_libraries(jarvis_matrix_benchmark PRIVATE Jarvis::Native)
     target_compile_features(jarvis_matrix_benchmark PRIVATE cxx_std_20)
