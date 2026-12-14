@@ -605,6 +605,29 @@ def _safe_diagnostic_message(error: BaseException) -> str:
     return text[:1000]
 
 
+def _report_evidence_status(evidence: Mapping[str, Any]) -> None:
+    """Emit a single sanitized classification line for hosted-runner diagnostics."""
+    def safe_label(value: Any) -> str:
+        text = str(value)
+        return text[:80] if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", text) else "unavailable"
+
+    acquisition = evidence.get("acquisition", {})
+    diagnostics = evidence.get("diagnostics", [])
+    last = diagnostics[-1] if isinstance(diagnostics, list) and diagnostics else {}
+    if not isinstance(last, Mapping):
+        last = {}
+    print(
+        "Qwen3 provenance capture summary: "
+        f"conclusion={safe_label(evidence.get('conclusion'))} "
+        f"stage={safe_label(evidence.get('stage'))} "
+        f"acquisition={safe_label(acquisition.get('status') if isinstance(acquisition, Mapping) else None)} "
+        f"diagnostic_stage={safe_label(last.get('stage'))} "
+        f"failure_class={safe_label(last.get('category'))}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def _record_failure(
     evidence: dict[str, Any],
     stage: str,
@@ -1200,6 +1223,7 @@ def _run_capture(args: argparse.Namespace) -> int:
         evidence["acquisition"]["status"] = "failed"
         evidence["conclusion"] = "VALIDATION_FAILED"
         _persist_evidence(evidence, evidence_dir)
+        _report_evidence_status(evidence)
         return 1
 
     try:
@@ -1210,6 +1234,7 @@ def _run_capture(args: argparse.Namespace) -> int:
         evidence["acquisition"]["status"] = "failed"
         evidence["stage"] = "failed_scratch_setup"
         _persist_evidence(evidence, evidence_dir)
+        _report_evidence_status(evidence)
         return 1
     scratch = Path(work_context.name).resolve()
     try:
@@ -1447,6 +1472,7 @@ def _run_capture(args: argparse.Namespace) -> int:
     finally:
         work_context.cleanup()
         _persist_evidence(evidence, evidence_dir)
+        _report_evidence_status(evidence)
 
 
 def _runner_interruption_handler(_signum: int, _frame: Any) -> None:

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import struct
 import tempfile
@@ -496,6 +498,25 @@ class Qwen3ProvenanceCaptureSafetyTests(unittest.TestCase):
             capture._runner_interruption_handler(capture.signal.SIGTERM, None)
         self.assertEqual(raised.exception.category, "runner_interruption")
         self.assertEqual(str(raised.exception), "capture interrupted by the hosted runner")
+
+    def test_capture_summary_logs_safe_classification_without_diagnostic_text(self) -> None:
+        evidence = capture._new_evidence()
+        evidence["stage"] = "failed_canonical_metadata_request"
+        evidence["acquisition"]["status"] = "blocked_github_runner_egress"
+        evidence["diagnostics"].append(
+            {
+                "stage": "canonical_metadata_request",
+                "category": "tls_verification_failure",
+                "message": "https://cdn.example/payload?token=do-not-log",
+            }
+        )
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            capture._report_evidence_status(evidence)
+        self.assertIn("blocked_github_runner_egress", output.getvalue())
+        self.assertIn("tls_verification_failure", output.getvalue())
+        self.assertNotIn("https://", output.getvalue())
+        self.assertNotIn("do-not-log", output.getvalue())
 
     def test_redirect_handler_rejects_downgrade_and_accepts_https_without_auth(self) -> None:
         handler = capture.HTTPSOnlyRedirectHandler()
