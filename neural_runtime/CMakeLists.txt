@@ -263,4 +263,16 @@ if(JARVIS_BUILD_BENCHMARKS)
         JARVIS_QWEN3_TOKENIZER_ASSET_DIR="${JARVIS_QWEN3_TOKENIZER_ASSET_DIR}"
         JARVIS_BENCHMARK_BUILD_TYPE="$<CONFIG>")
     set_target_properties(jarvis_qwen3_tokenizer_benchmark PROPERTIES CXX_EXTENSIONS OFF)
+
+    add_executable(jarvis_qwen3_memory_benchmark
+        benchmarks/qwen3_memory_benchmark.cpp)
+    target_link_libraries(jarvis_qwen3_memory_benchmark PRIVATE Jarvis::Native)
+    target_include_directories(jarvis_qwen3_memory_benchmark PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/model")
+    target_compile_features(jarvis_qwen3_memory_benchmark PRIVATE cxx_std_20)
+    target_compile_definitions(jarvis_qwen3_memory_benchmark PRIVATE
+        JARVIS_BENCHMARK_BUILD_TYPE="$<CONFIG>"
+        JARVIS_BENCHMARK_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+        JARVIS_BENCHMARK_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}")
+    set_target_properties(jarvis_qwen3_memory_benchmark PROPERTIES CXX_EXTENSIONS OFF)
 endif()
