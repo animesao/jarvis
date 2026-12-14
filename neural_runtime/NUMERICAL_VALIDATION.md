@@ -49,6 +49,12 @@ Negative checks cover malformed/out-of-range token IDs, empty/oversized input, w
 
 Normal CMake/CTest builds consume the Stage G JSON fixture and execute the Stage H1 synthetic test. They do not import Python, PyTorch, or Transformers and run offline.
 
+## Independent NumPy full-model fixture
+
+`tests/golden/qwen3_full_model_numpy_reference.json` adds a full forward-pass oracle for the same tiny two-layer F32 synthetic checkpoint used by `tests/unit/qwen3_model_tests.cpp`. It contains one batch of four token IDs and the complete `[1,4,7]` logits. `tools/generate_qwen3_numpy_model_golden.py` rebuilds those exact deterministic test-only weights from their name/index formula and computes the model path in Python/NumPy scalar loops, without importing or calling the native runtime, C++ tensor operations, or the C++ reference implementation. The checked-in fixture records NumPy version **2.2.6**, generator version, synthetic-only provenance, config, token IDs, and the `2e-5` absolute/relative tolerance. Regeneration refuses a different NumPy version rather than silently changing the recorded reference environment. The C++ test verifies the provenance, complete config, input, dtype, and tolerance metadata and compares every output logit against both the existing independent scalar C++ reference and this separate NumPy result.
+
+NumPy is needed only to regenerate this development fixture; regular CMake/CTest runs parse the checked-in JSON and remain offline with no NumPy/PyTorch/Transformers runtime dependency. The extra full-model comparison improves independent numerical coverage but remains strictly synthetic: it proves neither compatibility with official weights nor real-model inference.
+
 ## Stage H2 C ABI and Python synthetic integration
 
 `tests/unit/c_api_model_tests.cpp` writes a separate temporary one-layer Safetensors model through the public C ABI. The fixture has vocabulary 5, hidden size 4, intermediate size 6, one decoder layer, zero projection/embedding/head weights, and unit norm vectors. It checks that only fully materialized/validated models set runtime `model_loaded`, queries fixed-width config/status, runs two independent session caches, exercises reset and F32 logits, rejects invalid IDs/context, confirms short output buffers do not advance the cache, checks stateless greedy IDs, and verifies model/runtime destruction expires child operations safely.
@@ -64,6 +70,15 @@ python tools/generate_qwen3_transformer_goldens.py
 ```
 
 The default command overwrites `neural_runtime/tests/golden/qwen3_transformer_reference.json`. Source-hash checks fail if the installed Transformers files do not match the recorded pin. Regenerating the fixture is not required to build or run native tests.
+
+The separate full-model NumPy fixture can be regenerated with Python 3 and NumPy **2.2.6**:
+
+```sh
+python -m pip install numpy==2.2.6
+python tools/generate_qwen3_numpy_model_golden.py
+```
+
+This command overwrites `neural_runtime/tests/golden/qwen3_full_model_numpy_reference.json`. The generator also refuses `--output` destinations under the repository's `models/` tree, including symlink-resolved paths. It creates only deterministic synthetic values and performs no checkpoint acquisition; NumPy is not needed by the native test executable.
 
 ## What these results do not establish
 

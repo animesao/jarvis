@@ -205,10 +205,16 @@ if(JARVIS_BUILD_TESTS)
     add_test(NAME jarvis_qwen3_decoder_layer_tests
         COMMAND jarvis_qwen3_decoder_layer_tests)
 
+    # The NumPy golden reader uses private parser symbols not exported by the shared library.
     add_executable(jarvis_qwen3_model_tests
-        tests/unit/qwen3_model_tests.cpp)
+        tests/unit/qwen3_model_tests.cpp
+        src/model/json_parser.cpp)
     target_link_libraries(jarvis_qwen3_model_tests PRIVATE Jarvis::Native)
+    target_include_directories(jarvis_qwen3_model_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_features(jarvis_qwen3_model_tests PRIVATE cxx_std_20)
+    target_compile_definitions(jarvis_qwen3_model_tests PRIVATE
+        JARVIS_QWEN3_MODEL_NUMPY_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/qwen3_full_model_numpy_reference.json")
     set_target_properties(jarvis_qwen3_model_tests PROPERTIES CXX_EXTENSIONS OFF)
     add_test(NAME jarvis_qwen3_model_tests COMMAND jarvis_qwen3_model_tests)
 
