@@ -71,7 +71,7 @@ All native Transformer numerical suites use the checked-in JSON fixture and do n
 
 ## Optional benchmarks
 
-Both benchmarks are disabled by default. `jarvis_matrix_benchmark` uses synthetic tensor shapes only. `jarvis_qwen3_tokenizer_benchmark` loads the real pinned tokenizer assets and measures a fixed UTF-8 sample corpus; it is not a model-inference benchmark and this project makes no cross-implementation tokenizer speedup claim.
+Optional benchmark targets are disabled by default. `jarvis_matrix_benchmark` uses synthetic tensor shapes only. `jarvis_qwen3_tokenizer_benchmark` loads local pinned tokenizer assets and measures a fixed UTF-8 sample corpus; it is not a model-inference benchmark and makes no cross-implementation tokenizer speedup claim. `jarvis_qwen3_memory_benchmark` uses deterministic synthetic attention/KV inputs, needs no model or tokenizer files, and is an operation-level microbenchmark rather than a full-model inference benchmark.
 
 ```sh
 cmake -S neural_runtime -B neural_runtime/build/bench \
@@ -84,7 +84,21 @@ neural_runtime/build/bench/jarvis_qwen3_tokenizer_benchmark \
   --warmup 25 --iterations 100 --rounds 7
 ```
 
-See [`BENCHMARKS.md`](BENCHMARKS.md) for measured scope and the observed one-run tokenizer baseline.
+The synthetic attention/KV microbenchmark does not need tokenizer assets; configure it separately with tests disabled and the strict-asset option off:
+
+```sh
+cmake -S neural_runtime -B neural_runtime/build/h5-memory-bench \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DJARVIS_BUILD_TESTS=OFF \
+  -DJARVIS_BUILD_BENCHMARKS=ON \
+  -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=OFF
+cmake --build neural_runtime/build/h5-memory-bench --target \
+  jarvis_qwen3_memory_benchmark --parallel
+neural_runtime/build/h5-memory-bench/jarvis_qwen3_memory_benchmark \
+  --warmups 1 --samples 3
+```
+
+See [`BENCHMARKS.md`](BENCHMARKS.md) for measured scope and the observed synthetic memory-benchmark and tokenizer baselines.
 
 ## H2 recorded validation baseline (before Stage H3)
 
@@ -202,3 +216,51 @@ The final review used fresh `/tmp/jarvis-h5.3.4.1-{debug,release,asan-ubsan}` bu
 - Debug and Release comparison of all 28 synthetic logits reported maximum absolute difference `7.45058e-09` at flat index 21, with error/tolerance-bound ratio `0.000333123`. This is only the two-layer synthetic F32/tied-weight path.
 - The memory review checked tensor lifetimes, not just formulas: score and probability share one in-place buffer; attention output overlaps it; sequential decoder layers release that score buffer before the next layer; final full-sequence logits coexist with final hidden states; extending a nonempty KV cache temporarily retains old and replacement caches. `MEMORY.md` records these overlaps and the conditional 17.4998 GiB old-plus-new KV payload example at a 40,959-token one-token append, without treating it as measured RSS.
 - Python and native intake validators returned the expected failure on absent `models/qwen3/checkpoint`; this is not validation of a checkpoint. A fresh runtime remained `backend=scalar`, `model_loaded=false`, with both trust capabilities and text-generation capability false. A fresh adapter remained `model_state=unconfigured`, `text_generation_ready=false`, with both normalized trust capabilities false. Root config remains `backend=auto`, `native_model_path` empty; tokenizer provenance and official-checkpoint evidence remain false. No production-readiness, official-model, RSS, or throughput claim is made.
+
+## Stage H5.3.5 online-attention and segmented-cache validation — 2026-12-11
+
+Validation ran on Linux `x86_64` (kernel `6.1.158+`), GCC/G++ **12.2.0**, CMake/CTest **4.5.1**, and Python **3.11.2**. Model and tokenizer assets were absent. No network acquisition, real-checkpoint load, or real-model measurement was performed. From the repository root, the final native checks used:
+
+```sh
+CMAKE=/tmp/jarvis-hf-client-venv/bin/cmake
+CTEST=/tmp/jarvis-hf-client-venv/bin/ctest
+
+"$CMAKE" -S neural_runtime -B /tmp/jarvis-h5.3.5-debug \
+  -DCMAKE_BUILD_TYPE=Debug -DJARVIS_BUILD_TESTS=ON \
+  -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=OFF
+"$CMAKE" --build /tmp/jarvis-h5.3.5-debug --parallel 2
+"$CTEST" --test-dir /tmp/jarvis-h5.3.5-debug --output-on-failure
+
+"$CMAKE" -S neural_runtime -B /tmp/jarvis-h5.3.5-release \
+  -DCMAKE_BUILD_TYPE=Release -DJARVIS_BUILD_TESTS=ON \
+  -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=OFF
+"$CMAKE" --build /tmp/jarvis-h5.3.5-release --parallel 2
+"$CTEST" --test-dir /tmp/jarvis-h5.3.5-release --output-on-failure
+
+"$CMAKE" -S neural_runtime -B /tmp/jarvis-h5.3.5-asan-ubsan \
+  -DCMAKE_BUILD_TYPE=Debug -DJARVIS_BUILD_TESTS=ON \
+  -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=OFF \
+  "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer" \
+  "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer" \
+  "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined" \
+  "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined"
+"$CMAKE" --build /tmp/jarvis-h5.3.5-asan-ubsan --parallel 2
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+"$CTEST" --test-dir /tmp/jarvis-h5.3.5-asan-ubsan --output-on-failure \
+  -E 'jarvis_python_bridge_tests|jarvis_qwen3_checkpoint_intake_tests'
+
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+python3 -m compileall -q .
+JARVIS_NATIVE_LIBRARY=/tmp/jarvis-h5.3.5-release/libjarvis_native.so \
+JARVIS_QWEN3_TOKENIZER_ASSET_DIR=/home/user/jarvis/models/qwen3/tokenizer \
+PYTHONPATH=/home/user/jarvis/neural_runtime/.. \
+  python3 -m unittest discover -s neural_runtime/tests/python -p 'test_*.py' -v
+```
+
+- The latest source and test changes built in Debug and Release. Full CTest in each configuration registered **15 tests: 14 passed, 1 skipped, 0 failed**. The single expected skip was `jarvis_qwen3_tokenizer_integration_tests`, because the pinned local tokenizer assets are absent. These runs include independent attention-reference comparisons, edge/mask tests (including large finite values in finite and infinite-score rows), 140-token multiblock cache equivalence, failure/reset/destruction coverage, and C ABI session budget-failure/recovery.
+- A fresh ASan/UBSan Debug build passed **12/13 selected native tests**, with **1 expected tokenizer-asset skip and 0 failures**. The Python-only `jarvis_python_bridge_tests` and `jarvis_qwen3_checkpoint_intake_tests` were excluded with CTest's `-E` regex. `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` and `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1` were enabled; no sanitizer findings were reported.
+- The full repository Python suite passed **137/137**. The direct bridge suite against the fresh Release library ran **13 tests: 12 passed, 1 skipped** for absent tokenizer assets. `python3 -m compileall -q .` and `git diff --check` passed.
+- GCC `-fanalyzer` compiled the changed `qwen3_transformer.cpp`, `qwen3_model.cpp`, and `qwen3_memory_benchmark.cpp` translation units without diagnostics; the benchmark compile included `src/model` for the internal helper header. `clang-format`, `clang-tidy`, `cppcheck`, and Ruff were not installed in this environment; no Python source files changed in H5.3.5.
+- The optional Release synthetic microbenchmark rebuilt and ran with one warm-up and three samples. It verified max attention output delta `1.86265e-8`, dense vs online score/probability Tensor bytes **1,048,576 vs 0**, and the documented cache payload/peak counts. Single-run timings and scope are recorded in [`BENCHMARKS.md`](BENCHMARKS.md); they are not production performance claims.
+- The H5.3.4.1 NumPy golden remains byte-for-byte unchanged at SHA-256 `9fa129557efef4a742f91902dcf87f0f0349aa54c192107e99eafb1995e0b5e4`. Windows CI is not available in this Linux sandbox; no Windows result is claimed. Official tokenizer provenance and checkpoint evidence remain false, and Native text readiness/default routing were not changed.

@@ -9,8 +9,11 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <vector>
 
 namespace jarvis::model {
+
+class Qwen3Model;
 
 class JARVIS_NATIVE_API Qwen3TransformerError final : public std::runtime_error {
 public:
@@ -71,6 +74,14 @@ JARVIS_NATIVE_API void qwen3_causal_masked_softmax_in_place(
     tensor::Tensor& scores,
     const Qwen3AttentionMask& mask = {});
 
+// With return_probabilities=false (the decoder default), attention uses a
+// query/key-tiled online softmax with O(D) per-row accumulator scratch and does
+// not allocate a dense score or probability tensor. Fully masked rows return
+// zero output; unmasked NaN scores throw. Positive-infinity scores share
+// mass, and all allowed negative-infinity scores are uniform.
+// Requesting probabilities retains the dense compatibility path and its
+// [B,NQ,SQ,SK] F32 allocation. Online accumulation is numerically equivalent
+// within the documented tolerances, not guaranteed bitwise-identical.
 [[nodiscard]] JARVIS_NATIVE_API Qwen3AttentionResult qwen3_grouped_query_attention(
     const tensor::Tensor& query,
     const tensor::Tensor& key,
@@ -115,6 +126,8 @@ public:
     // this step's rotated keys and values before attention. key_position_ids,
     // when supplied, describes all cached and current keys. Returned cache
     // tensors contain both past and current K/V; input caches are not mutated.
+    // This low-level compatibility API returns materialized Tensor caches; the
+    // higher-level Qwen3Model/session path uses private segmented cache storage.
     [[nodiscard]] Qwen3DecoderLayerResult forward_with_cache(
         const tensor::Tensor& hidden_states,
         const Qwen3Weights& weights,
@@ -127,7 +140,43 @@ public:
     [[nodiscard]] std::size_t layer_index() const noexcept;
 
 private:
+    struct ChunkedCacheState final {
+        std::span<const tensor::Tensor> past_keys;
+        std::span<const tensor::Tensor> past_values;
+        std::span<const std::size_t> past_segment_lengths;
+        std::size_t past_length{0U};
+        std::vector<tensor::Tensor>* next_keys{nullptr};
+        std::vector<tensor::Tensor>* next_values{nullptr};
+        std::vector<std::size_t>* next_segment_lengths{nullptr};
+    };
+
+    [[nodiscard]] Qwen3DecoderLayerResult forward_with_cache_impl(
+        const tensor::Tensor& hidden_states,
+        const Qwen3Weights& weights,
+        std::span<const std::size_t> position_ids,
+        const tensor::Tensor* past_key,
+        const tensor::Tensor* past_value,
+        std::span<const std::size_t> key_position_ids,
+        std::span<const std::uint8_t> key_padding_mask,
+        const ChunkedCacheState* chunked_cache) const;
+
+    [[nodiscard]] tensor::Tensor forward_with_chunked_cache(
+        const tensor::Tensor& hidden_states,
+        const Qwen3Weights& weights,
+        std::span<const std::size_t> position_ids,
+        std::span<const tensor::Tensor> past_keys,
+        std::span<const tensor::Tensor> past_values,
+        std::span<const std::size_t> past_segment_lengths,
+        std::size_t past_length,
+        std::span<const std::size_t> key_position_ids,
+        std::span<const std::uint8_t> key_padding_mask,
+        std::vector<tensor::Tensor>& next_keys,
+        std::vector<tensor::Tensor>& next_values,
+        std::vector<std::size_t>& next_segment_lengths) const;
+
     std::size_t layer_index_{0};
+
+    friend class Qwen3Model;
 };
 
 }  // namespace jarvis::model

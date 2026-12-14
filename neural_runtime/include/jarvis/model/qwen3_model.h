@@ -20,9 +20,10 @@ class JARVIS_NATIVE_API Qwen3ModelError final : public std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// Opaque, model-owned per-layer K/V state. A cache has a fixed batch size and
-// advances atomically when Qwen3Model::forward succeeds. reset() releases all
-// cached tensors while preserving its model association and batch size.
+// Opaque, model-owned per-layer chunked K/V state. A cache has a fixed batch
+// size and advances atomically when Qwen3Model::forward succeeds. reset()
+// releases all cached tensor segments while preserving its model association
+// and batch size.
 class JARVIS_NATIVE_API Qwen3KVCache final {
   public:
     Qwen3KVCache(const Qwen3KVCache &) = delete;
@@ -36,8 +37,9 @@ class JARVIS_NATIVE_API Qwen3KVCache final {
 
   private:
     struct LayerState final {
-        tensor::Tensor key;
-        tensor::Tensor value;
+        std::vector<tensor::Tensor> key_segments;
+        std::vector<tensor::Tensor> value_segments;
+        std::vector<std::size_t> segment_lengths;
     };
 
     Qwen3KVCache(std::size_t batch_size, std::size_t layer_count,
@@ -73,7 +75,8 @@ class JARVIS_NATIVE_API Qwen3Model final {
     // representation). Returns F32 logits [B,S,vocab_size]. When cache is
     // supplied, token positions begin at cache.sequence_length(); cache state
     // is committed only after embeddings, all layers, final norm, and logits
-    // have completed successfully.
+    // have completed successfully. Failed work past the committed segment
+    // lengths is unreachable and is overwritten on a retry.
     [[nodiscard]] tensor::Tensor forward(const tensor::Tensor &token_ids,
                                          Qwen3KVCache *cache = nullptr) const;
 

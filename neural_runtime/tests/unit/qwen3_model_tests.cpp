@@ -293,7 +293,8 @@ std::size_t write_safetensors(const std::filesystem::path& path,
     return data.size();
 }
 
-std::string config_json(const bool tie_word_embeddings) {
+std::string config_json(const bool tie_word_embeddings,
+                        const std::size_t max_position_embeddings = 12U) {
     return std::string(R"json({
   "model_type":"qwen3",
   "architectures":["Qwen3ForCausalLM"],
@@ -306,9 +307,9 @@ std::string config_json(const bool tie_word_embeddings) {
   "vocab_size":7,
   "rms_norm_eps":0.00001,
   "rope_theta":10000.0,
-  "max_position_embeddings":12,
+  "max_position_embeddings":)json") + std::to_string(max_position_embeddings) + R"json(,
   "hidden_act":"silu",
-  "tie_word_embeddings":)json") +
+  "tie_word_embeddings":)json" +
            (tie_word_embeddings ? "true" : "false") + R"json(,
   "attention_bias":false,
   "attention_dropout":0.0,
@@ -320,9 +321,11 @@ std::string config_json(const bool tie_word_embeddings) {
 
 BuiltModel build_model(const Precision precision, const bool tie_word_embeddings,
                        std::shared_ptr<jarvis::memory::MemoryManager> memory = {},
-                       const bool zero_tied_logits = false) {
+                       const bool zero_tied_logits = false,
+                       const std::size_t max_position_embeddings = 12U) {
     TemporaryModelDirectory directory;
-    write_text(directory.path() / "config.json", config_json(tie_word_embeddings));
+    write_text(directory.path() / "config.json",
+               config_json(tie_word_embeddings, max_position_embeddings));
     std::vector<SyntheticWeight> fixture_weights = make_weights(precision, tie_word_embeddings);
     if (zero_tied_logits) {
         if (!tie_word_embeddings) {
@@ -853,6 +856,114 @@ void test_kv_cache_and_generation(const Precision precision, const bool tied_emb
     compare_logits_slice(reset_logits, full_logits, 0U);
 }
 
+void test_chunked_cache_multiblock_reset_and_destruction() {
+    auto memory = std::make_shared<jarvis::memory::MemoryManager>();
+    BuiltModel built = build_model(Precision::F32, true, memory, false, 160U);
+    std::vector<std::size_t> token_ids(140U);
+    for (std::size_t position = 0U; position < token_ids.size(); ++position) {
+        token_ids[position] = (position * 3U + 1U) % built.model.config().vocab_size;
+    }
+    Tensor full_logits = built.model.forward(token_tensor(token_ids));
+    compare_tensor_to_values(
+        full_logits, {1U, token_ids.size(), built.model.config().vocab_size},
+        reference_forward(token_ids, built.model.config(), built.weights));
+    const std::size_t actual_weight_bytes = memory->used_bytes() - full_logits.storage_bytes();
+    const std::size_t expected_weight_bytes = weight_bytes(make_weights(Precision::F32, true));
+    CHECK(actual_weight_bytes == expected_weight_bytes);
+    const std::size_t baseline_with_logits = memory->used_bytes();
+
+    Qwen3KVCache cache = built.model.create_cache();
+    {
+        const Tensor prefix_logits = built.model.forward(
+            token_tensor(std::span<const std::size_t>(token_ids).first(65U)), &cache);
+        CHECK(cache.sequence_length() == 65U);
+        compare_logits_slice(prefix_logits, full_logits, 0U);
+    }
+    {
+        const Tensor block_logits = built.model.forward(
+            token_tensor(std::span<const std::size_t>(token_ids).subspan(65U, 64U)), &cache);
+        CHECK(cache.sequence_length() == 129U);
+        compare_logits_slice(block_logits, full_logits, 65U);
+    }
+    {
+        const Tensor partial_logits = built.model.forward(
+            token_tensor(std::span<const std::size_t>(token_ids).subspan(129U, 10U)), &cache);
+        CHECK(cache.sequence_length() == 139U);
+        compare_logits_slice(partial_logits, full_logits, 129U);
+    }
+    {
+        const Tensor tail_logits = built.model.forward(
+            token_tensor(std::span<const std::size_t>(token_ids).subspan(139U, 1U)), &cache);
+        CHECK(cache.sequence_length() == token_ids.size());
+        compare_logits_slice(tail_logits, full_logits, 139U);
+    }
+    CHECK(memory->used_bytes() > baseline_with_logits);
+
+    cache.reset();
+    CHECK(cache.sequence_length() == 0U);
+    CHECK(memory->used_bytes() == baseline_with_logits);
+    {
+        const Tensor reinitialized_logits = built.model.forward(
+            token_tensor(std::span<const std::size_t>(token_ids).first(3U)), &cache);
+        CHECK(cache.sequence_length() == 3U);
+        compare_logits_slice(reinitialized_logits, full_logits, 0U);
+    }
+    cache.reset();
+    CHECK(memory->used_bytes() == baseline_with_logits);
+    {
+        Qwen3KVCache destroyed_cache = built.model.create_cache();
+        (void)built.model.forward(
+            token_tensor(std::span<const std::size_t>(token_ids).first(65U)),
+            &destroyed_cache);
+        CHECK(destroyed_cache.sequence_length() == 65U);
+        CHECK(memory->used_bytes() > baseline_with_logits);
+    }
+    CHECK(memory->used_bytes() == baseline_with_logits);
+}
+
+void test_chunked_cache_append_failure_is_transactional() {
+    const std::vector<SyntheticWeight> fixture_weights = make_weights(Precision::F32, true);
+    const std::size_t expected_weight_bytes = weight_bytes(fixture_weights);
+    auto calibration_memory = std::make_shared<jarvis::memory::MemoryManager>();
+    BuiltModel calibration = build_model(Precision::F32, true, calibration_memory, false, 32U);
+    const std::array<std::size_t, 1> first_token{{1U}};
+    const std::array<std::size_t, 1> second_token{{2U}};
+    Qwen3KVCache calibration_cache = calibration.model.create_cache();
+    (void)calibration.model.forward(token_tensor(first_token), &calibration_cache);
+    const std::size_t first_step_peak = calibration_memory->peak_used_bytes();
+    (void)calibration.model.forward(token_tensor(second_token), &calibration_cache);
+    const std::size_t two_step_peak = calibration_memory->peak_used_bytes();
+    CHECK(calibration_memory->used_bytes() >= expected_weight_bytes);
+    CHECK(two_step_peak > first_step_peak + 1U);
+    if (two_step_peak <= first_step_peak + 1U) {
+        return;
+    }
+    calibration_cache.reset();
+
+    const std::size_t constrained_limit = two_step_peak - 1U;
+    CHECK(constrained_limit > expected_weight_bytes);
+    auto constrained_memory =
+        std::make_shared<jarvis::memory::MemoryManager>(constrained_limit);
+    BuiltModel constrained = build_model(
+        Precision::F32, true, constrained_memory, false, 32U);
+    Qwen3KVCache cache = constrained.model.create_cache();
+    (void)constrained.model.forward(token_tensor(first_token), &cache);
+    CHECK(cache.sequence_length() == 1U);
+    const std::size_t committed_bytes = constrained_memory->used_bytes();
+    try {
+        (void)constrained.model.forward(token_tensor(second_token), &cache);
+        std::cerr << "Expected chunked KV-cache growth to fail under the calibrated budget\n";
+        ++failures;
+    } catch (const std::exception&) {
+    }
+    CHECK(cache.sequence_length() == 1U);
+    CHECK(constrained_memory->used_bytes() == committed_bytes);
+    CHECK(constrained_memory->allocation_failures() != 0U);
+    cache.reset();
+    CHECK(cache.sequence_length() == 0U);
+    CHECK(constrained_memory->used_bytes() == expected_weight_bytes);
+}
+
 void test_incremental_generation_and_cancellation() {
     BuiltModel built = build_model(Precision::F32, true);
     const auto memory = built.model.memory_manager();
@@ -1058,6 +1169,8 @@ int main() {
         test_full_model_reference(Precision::Mixed, true, numpy_fixture);
         test_kv_cache_and_generation(Precision::F32, true);
         test_kv_cache_and_generation(Precision::BF16, false);
+        test_chunked_cache_multiblock_reset_and_destruction();
+        test_chunked_cache_append_failure_is_transactional();
         test_incremental_generation_and_cancellation();
         test_greedy_ties_choose_lowest_id();
         test_cache_validation_and_transactionality();

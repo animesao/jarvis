@@ -212,6 +212,24 @@ std::string read_runtime_status(jarvis_runtime *runtime) {
     return buffer.data();
 }
 
+std::size_t runtime_status_size(const std::string &status, const std::string_view field) {
+    const std::string marker = "\"" + std::string(field) + "\":";
+    const std::size_t value_begin = status.find(marker);
+    if (value_begin == std::string::npos) {
+        throw std::runtime_error("runtime status is missing the requested numeric field");
+    }
+    const std::size_t digits_begin = value_begin + marker.size();
+    const std::size_t digits_end = status.find_first_not_of("0123456789", digits_begin);
+    const std::string_view digits(status.data() + digits_begin,
+                                  (digits_end == std::string::npos ? status.size() : digits_end) -
+                                      digits_begin);
+    const unsigned long long parsed = std::stoull(std::string(digits));
+    if (parsed > std::numeric_limits<std::size_t>::max()) {
+        throw std::overflow_error("runtime status counter does not fit size_t");
+    }
+    return static_cast<std::size_t>(parsed);
+}
+
 jarvis_session_status get_session_status(jarvis_session *session) {
     jarvis_session_status result{};
     result.struct_size = static_cast<std::uint32_t>(sizeof(result));
@@ -811,6 +829,96 @@ void test_memory_limits_and_failed_forward_transaction() {
     jarvis_runtime_destroy(runtime);
 }
 
+void test_c_api_chunked_session_budget_failure_and_recovery() {
+    TemporaryModelDirectory directory;
+    write_synthetic_model(directory.path());
+    const std::string model_path = directory.path().string();
+    const std::uint32_t first_token = 1U;
+    const std::uint32_t second_token = 2U;
+    std::array<float, 5> logits{};
+    size_t required = 0U;
+
+    jarvis_runtime *calibration_runtime = nullptr;
+    CHECK(jarvis_runtime_create(nullptr, &calibration_runtime) == JARVIS_STATUS_OK);
+    if (calibration_runtime == nullptr) {
+        return;
+    }
+    jarvis_model *calibration_model = nullptr;
+    CHECK(jarvis_model_load(calibration_runtime, model_path.c_str(), nullptr,
+                           &calibration_model) == JARVIS_STATUS_OK);
+    if (calibration_model == nullptr) {
+        jarvis_runtime_destroy(calibration_runtime);
+        return;
+    }
+    const std::size_t weight_bytes = runtime_status_size(
+        read_runtime_status(calibration_runtime), "memory_used_bytes");
+    jarvis_session *calibration_session = nullptr;
+    CHECK(jarvis_session_create(calibration_model, nullptr, &calibration_session) ==
+          JARVIS_STATUS_OK);
+    if (calibration_session == nullptr) {
+        jarvis_model_destroy(calibration_model);
+        jarvis_runtime_destroy(calibration_runtime);
+        return;
+    }
+    CHECK(jarvis_session_forward(calibration_session, &first_token, 1U, 1U,
+                                 logits.data(), logits.size(), &required) == JARVIS_STATUS_OK);
+    const std::size_t first_step_peak = runtime_status_size(
+        read_runtime_status(calibration_runtime), "memory_peak_used_bytes");
+    CHECK(jarvis_session_forward(calibration_session, &second_token, 1U, 1U,
+                                 logits.data(), logits.size(), &required) == JARVIS_STATUS_OK);
+    const std::size_t two_step_peak = runtime_status_size(
+        read_runtime_status(calibration_runtime), "memory_peak_used_bytes");
+    jarvis_session_destroy(calibration_session);
+    jarvis_model_destroy(calibration_model);
+    jarvis_runtime_destroy(calibration_runtime);
+    CHECK(two_step_peak > first_step_peak + 1U);
+    if (two_step_peak <= first_step_peak + 1U || two_step_peak <= 1U) {
+        return;
+    }
+
+    jarvis_runtime_options constrained_options{};
+    constrained_options.struct_size = static_cast<std::uint32_t>(sizeof(constrained_options));
+    constrained_options.abi_version = JARVIS_RUNTIME_ABI_VERSION;
+    constrained_options.memory_limit_bytes = two_step_peak - 1U;
+    CHECK(constrained_options.memory_limit_bytes > weight_bytes);
+    jarvis_runtime *runtime = nullptr;
+    CHECK(jarvis_runtime_create(&constrained_options, &runtime) == JARVIS_STATUS_OK);
+    if (runtime == nullptr) {
+        return;
+    }
+    jarvis_model *model = nullptr;
+    CHECK(jarvis_model_load(runtime, model_path.c_str(), nullptr, &model) == JARVIS_STATUS_OK);
+    if (model == nullptr) {
+        jarvis_runtime_destroy(runtime);
+        return;
+    }
+    jarvis_session *session = nullptr;
+    CHECK(jarvis_session_create(model, nullptr, &session) == JARVIS_STATUS_OK);
+    if (session == nullptr) {
+        jarvis_model_destroy(model);
+        jarvis_runtime_destroy(runtime);
+        return;
+    }
+    CHECK(jarvis_session_forward(session, &first_token, 1U, 1U,
+                                 logits.data(), logits.size(), &required) == JARVIS_STATUS_OK);
+    CHECK(get_session_status(session).sequence_length == 1U);
+    CHECK(jarvis_session_forward(session, &second_token, 1U, 1U,
+                                 logits.data(), logits.size(), &required) ==
+          JARVIS_STATUS_OUT_OF_MEMORY);
+    CHECK(get_session_status(session).sequence_length == 1U);
+    CHECK(runtime_status_size(read_runtime_status(runtime), "allocation_failures") != 0U);
+
+    CHECK(jarvis_session_reset(session) == JARVIS_STATUS_OK);
+    CHECK(get_session_status(session).sequence_length == 0U);
+    CHECK(jarvis_session_forward(session, &first_token, 1U, 1U,
+                                 logits.data(), logits.size(), &required) == JARVIS_STATUS_OK);
+    CHECK(get_session_status(session).sequence_length == 1U);
+    jarvis_session_destroy(session);
+    CHECK(runtime_status_size(read_runtime_status(runtime), "memory_used_bytes") == weight_bytes);
+    jarvis_model_destroy(model);
+    jarvis_runtime_destroy(runtime);
+}
+
 void test_concurrent_sessions_and_ordered_generation_polls() {
     TemporaryModelDirectory directory;
     write_synthetic_model(directory.path());
@@ -1000,6 +1108,7 @@ int main() {
         test_synthetic_model_api();
         test_text_and_tokenizer_c_api();
         test_memory_limits_and_failed_forward_transaction();
+        test_c_api_chunked_session_budget_failure_and_recovery();
         test_concurrent_sessions_and_ordered_generation_polls();
         test_concurrent_generation_cancellation();
         test_child_handles_after_runtime_destroy();

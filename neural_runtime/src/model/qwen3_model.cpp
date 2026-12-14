@@ -92,8 +92,9 @@ std::size_t Qwen3KVCache::sequence_length() const noexcept { return sequence_len
 
 void Qwen3KVCache::reset() noexcept {
     for (LayerState &layer : layers_) {
-        layer.key = Tensor{};
-        layer.value = Tensor{};
+        layer.key_segments.clear();
+        layer.value_segments.clear();
+        layer.segment_lengths.clear();
     }
     sequence_length_ = 0U;
 }
@@ -144,25 +145,42 @@ Tensor Qwen3Model::forward(const Tensor &token_ids, Qwen3KVCache *const cache) c
                     "Qwen3 KV cache batch or layer count does not match this input/model");
             }
             past_length = cache->sequence_length_;
-            if (past_length == 0U) {
-                for (const Qwen3KVCache::LayerState &layer : cache->layers_) {
-                    if (layer.key.valid() || layer.value.valid()) {
-                        throw Qwen3ModelError("empty Qwen3 KV cache contains stale layer tensors");
-                    }
-                }
-            } else {
-                for (const Qwen3KVCache::LayerState &layer : cache->layers_) {
-                    if (!layer.key.valid() || !layer.value.valid() || layer.key.rank() != 4U ||
-                        layer.value.rank() != 4U || layer.key.type() != DataType::F32 ||
-                        layer.value.type() != DataType::F32 ||
-                        layer.key.shape() != layer.value.shape() ||
-                        layer.key.shape()[0] != batch_size ||
-                        layer.key.shape()[1] != model_config.num_key_value_heads ||
-                        layer.key.shape()[2] != past_length ||
-                        layer.key.shape()[3] != model_config.head_dim) {
+            for (const Qwen3KVCache::LayerState &layer : cache->layers_) {
+                if (past_length == 0U) {
+                    if (!layer.key_segments.empty() || !layer.value_segments.empty() ||
+                        !layer.segment_lengths.empty()) {
                         throw Qwen3ModelError(
-                            "Qwen3 KV cache layer shape/dtype is inconsistent with its cursor");
+                            "empty Qwen3 KV cache contains stale layer segments");
                     }
+                    continue;
+                }
+                if (layer.key_segments.empty() ||
+                    layer.key_segments.size() != layer.value_segments.size() ||
+                    layer.key_segments.size() != layer.segment_lengths.size()) {
+                    throw Qwen3ModelError(
+                        "Qwen3 KV cache layer segment metadata is inconsistent with its cursor");
+                }
+                std::size_t layer_length = 0U;
+                for (std::size_t segment = 0U; segment < layer.key_segments.size(); ++segment) {
+                    const Tensor &key = layer.key_segments[segment];
+                    const Tensor &value = layer.value_segments[segment];
+                    const std::size_t used = layer.segment_lengths[segment];
+                    if (!key.valid() || !value.valid() || key.rank() != 4U ||
+                        value.rank() != 4U || key.type() != DataType::F32 ||
+                        value.type() != DataType::F32 || key.shape() != value.shape() ||
+                        key.shape()[0] != batch_size ||
+                        key.shape()[1] != model_config.num_key_value_heads ||
+                        key.shape()[2] < used || used == 0U ||
+                        key.shape()[3] != model_config.head_dim ||
+                        used > std::numeric_limits<std::size_t>::max() - layer_length) {
+                        throw Qwen3ModelError(
+                            "Qwen3 KV cache segment shape/dtype is inconsistent with its cursor");
+                    }
+                    layer_length += used;
+                }
+                if (layer_length != past_length) {
+                    throw Qwen3ModelError(
+                        "Qwen3 KV cache segment lengths are inconsistent with its cursor");
                 }
             }
         }
@@ -206,13 +224,16 @@ Tensor Qwen3Model::forward(const Tensor &token_ids, Qwen3KVCache *const cache) c
             }
 
             const Qwen3KVCache::LayerState &past = cache->layers_[layer_index];
-            const Tensor *past_key = past_length == 0U ? nullptr : &past.key;
-            const Tensor *past_value = past_length == 0U ? nullptr : &past.value;
-            Qwen3DecoderLayerResult result = layer.forward_with_cache(
-                hidden_states, weights_, query_positions, past_key, past_value, key_positions);
-            hidden_states = std::move(result.hidden_states);
-            next_cache.push_back(Qwen3KVCache::LayerState{std::move(result.key_cache),
-                                                          std::move(result.value_cache)});
+            std::vector<Tensor> next_keys;
+            std::vector<Tensor> next_values;
+            std::vector<std::size_t> next_segment_lengths;
+            hidden_states = layer.forward_with_chunked_cache(
+                hidden_states, weights_, query_positions, past.key_segments,
+                past.value_segments, past.segment_lengths, past_length, key_positions, {},
+                next_keys, next_values, next_segment_lengths);
+            next_cache.push_back(Qwen3KVCache::LayerState{
+                std::move(next_keys), std::move(next_values),
+                std::move(next_segment_lengths)});
         }
 
         const float epsilon = static_cast<float>(model_config.rms_norm_eps);
