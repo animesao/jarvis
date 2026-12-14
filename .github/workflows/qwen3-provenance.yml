@@ -1,0 +1,130 @@
+name: Qwen3 pinned provenance capture
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/qwen3-provenance.yml"
+      - "neural_runtime/CMakeLists.txt"
+      - "neural_runtime/include/jarvis/model/**"
+      - "neural_runtime/src/model/**"
+      - "neural_runtime/src/api/c_api.cpp"
+      - "neural_runtime/include/jarvis/api/**"
+      - "neural_runtime/tests/integration/qwen3_tokenizer_integration_tests.cpp"
+      - "neural_runtime/tests/golden/qwen3_0.6b_reference.json"
+      - "neural_runtime/tools/qwen3_checkpoint_validate.cpp"
+      - "neural_runtime/qwen3_checkpoint_artifacts.json"
+      - "tools/capture_qwen3_upstream_provenance.py"
+      - "tools/qwen3_provenance.py"
+      - "tools/download_qwen3_tokenizer.py"
+      - "tools/verify_qwen3_checkpoint.py"
+      - "config.json"
+      - "tests/test_qwen3_provenance.py"
+      - "tests/test_qwen3_checkpoint_intake.py"
+      - "tests/test_backend_orchestration.py"
+      - "assets.lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qwen3-provenance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    name: Bounded provenance · Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch event source anonymously without checkout credentials
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "Repository identifier has an invalid format." >&2
+            exit 1
+          fi
+          case "$EVENT_NAME" in
+            pull_request)
+              if [[ ! "$PULL_REQUEST_NUMBER" =~ ^[0-9]+$ ]]; then
+                echo "Pull request number is unavailable." >&2
+                exit 1
+              fi
+              source_ref="refs/pull/${PULL_REQUEST_NUMBER}/merge"
+              ;;
+            workflow_dispatch)
+              if [[ ! "$EVENT_REF" =~ ^refs/heads/[A-Za-z0-9._/-]+$ ]]; then
+                echo "Manual provenance capture requires a branch ref." >&2
+                exit 1
+              fi
+              source_ref="$EVENT_REF"
+              ;;
+            *)
+              echo "Unsupported event for bounded provenance capture." >&2
+              exit 1
+              ;;
+          esac
+
+          git init --quiet "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+            git -c http.sslVerify=true -c credential.helper= -c http.extraheader= \
+            fetch --no-tags --depth=1 "https://github.com/${REPOSITORY}.git" "$source_ref"
+          git checkout --quiet --detach FETCH_HEAD
+          actual_sha="$(git rev-parse HEAD)"
+          if [[ "$actual_sha" != "$EVENT_SHA" ]]; then
+            echo "Fetched event source does not match the workflow event SHA." >&2
+            exit 1
+          fi
+
+      - name: Compile and run offline provenance and fail-closed gate tests
+        shell: bash
+        env:
+          HF_TOKEN: ""
+          HUGGINGFACE_HUB_TOKEN: ""
+          HUGGING_FACE_HUB_TOKEN: ""
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+          HF_HUB_DISABLE_XET: "1"
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            tools/qwen3_provenance.py \
+            tools/capture_qwen3_upstream_provenance.py \
+            tests/test_qwen3_provenance.py
+          python3 -m unittest discover -s tests -p 'test_qwen3_provenance.py' -v
+          python3 -m unittest discover -s tests -p 'test_qwen3_checkpoint_intake.py' -v
+          python3 -m unittest discover -s tests -p 'test_backend_orchestration.py' -v
+
+      - name: Capture pinned metadata, compare identities, and run gated structural checks
+        shell: bash
+        env:
+          HF_TOKEN: ""
+          HUGGINGFACE_HUB_TOKEN: ""
+          HUGGING_FACE_HUB_TOKEN: ""
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+          HF_HUB_DISABLE_XET: "1"
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          python3 -m tools.capture_qwen3_upstream_provenance \
+            --repository-root "$GITHUB_WORKSPACE" \
+            --scratch-parent "$RUNNER_TEMP/qwen3-provenance-scratch" \
+            --evidence-dir "$RUNNER_TEMP/qwen3-provenance-evidence"
+
+      - name: Upload sanitized JSON and Markdown evidence only
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qwen3-provenance-evidence
+          path: |
+            ${{ runner.temp }}/qwen3-provenance-evidence/qwen3-provenance-evidence.json
+            ${{ runner.temp }}/qwen3-provenance-evidence/qwen3-provenance-evidence.md
+          if-no-files-found: warn
+          retention-days: 7
