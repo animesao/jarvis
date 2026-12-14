@@ -1,0 +1,77 @@
+{
+  "provenance": {
+    "reference": "Independent NumPy scalar implementation of a two-layer synthetic Qwen3 forward pass",
+    "generator": "tools/generate_qwen3_numpy_model_golden.py",
+    "generator_version": "1.0.0",
+    "numpy_version": "2.2.6",
+    "fixture_kind": "synthetic-only; not derived from an official checkpoint",
+    "weight_formula": "FNV-1a(name) and stable element index, using exactly representable binary fractions",
+    "float32_tolerance": {
+      "absolute": 2e-05,
+      "relative": 2e-05
+    }
+  },
+  "config": {
+    "model_type": "qwen3",
+    "hidden_size": 4,
+    "intermediate_size": 6,
+    "num_hidden_layers": 2,
+    "num_attention_heads": 2,
+    "num_key_value_heads": 1,
+    "head_dim": 2,
+    "vocab_size": 7,
+    "rms_norm_eps": 1e-05,
+    "rope_theta": 10000.0,
+    "tie_word_embeddings": true
+  },
+  "input_token_ids": {
+    "shape": [
+      1,
+      4
+    ],
+    "values": [
+      1,
+      2,
+      5,
+      3
+    ]
+  },
+  "expected_logits": {
+    "shape": [
+      1,
+      4,
+      7
+    ],
+    "dtype": "F32",
+    "values": [
+      -0.19611313939094543,
+      0.43933916091918945,
+      -0.15369732677936554,
+      0.07617491483688354,
+      -0.11128152906894684,
+      -0.2880782186985016,
+      -0.06886573135852814,
+      0.3120899200439453,
+      -0.13810431957244873,
+      0.26679420471191406,
+      -0.37504228949546814,
+      0.2214985191822052,
+      -0.062410056591033936,
+      0.17620281875133514,
+      -0.03440845012664795,
+      -0.2876828908920288,
+      -0.09034617245197296,
+      0.009049147367477417,
+      -0.14628389477729797,
+      0.4424198865890503,
+      -0.20222163200378418,
+      -0.12038946896791458,
+      0.017006367444992065,
+      -0.11934077739715576,
+      0.46990031003952026,
+      -0.11829207837581635,
+      -0.015217900276184082,
+      -0.11724337935447693
+    ]
+  }
+}

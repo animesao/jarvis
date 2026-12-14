@@ -5,6 +5,8 @@
 #include "jarvis/model/qwen3_weights.h"
 #include "jarvis/tensor/tensor.h"
 
+#include "transformer_fixture_helpers.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -37,6 +39,10 @@ using jarvis::model::Qwen3ModelError;
 using jarvis::model::Qwen3Weights;
 using jarvis::tensor::DataType;
 using jarvis::tensor::Tensor;
+
+#ifndef JARVIS_QWEN3_MODEL_NUMPY_GOLDEN_FILE
+#error "JARVIS_QWEN3_MODEL_NUMPY_GOLDEN_FILE must point to the checked-in NumPy fixture"
+#endif
 
 int failures = 0;
 std::atomic<unsigned long long> directory_counter{0};
@@ -674,7 +680,102 @@ void expect_exception(Function&& function, const std::string_view description,
     }
 }
 
-void test_full_model_reference(const Precision precision, const bool tied_embeddings) {
+void compare_numpy_model_fixture(
+    const Tensor& actual,
+    const jarvis_test::JsonValue& fixture,
+    const std::span<const std::size_t> token_ids,
+    const Qwen3Config& config) {
+    const auto& root = jarvis_test::object(fixture, "NumPy model fixture root");
+    const auto& provenance = jarvis_test::object(
+        jarvis_test::member(root, "provenance"), "NumPy fixture provenance");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(provenance, "fixture_kind"), "fixture kind") ==
+          "synthetic-only; not derived from an official checkpoint");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(provenance, "reference"), "reference implementation") ==
+          "Independent NumPy scalar implementation of a two-layer synthetic Qwen3 forward pass");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(provenance, "generator"), "fixture generator") ==
+          "tools/generate_qwen3_numpy_model_golden.py");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(provenance, "generator_version"), "generator version") ==
+          "1.0.0");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(provenance, "numpy_version"), "NumPy version") == "2.2.6");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(provenance, "weight_formula"), "synthetic weight formula") ==
+          "FNV-1a(name) and stable element index, using exactly representable binary fractions");
+
+    const auto& fixture_config = jarvis_test::object(
+        jarvis_test::member(root, "config"), "NumPy fixture config");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(fixture_config, "model_type"), "model_type") == "qwen3");
+    CHECK(jarvis::model::detail::as_bool(
+              jarvis_test::member(fixture_config, "tie_word_embeddings"),
+              "tie_word_embeddings"));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "hidden_size"), "hidden_size") ==
+          static_cast<double>(config.hidden_size));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "intermediate_size"), "intermediate_size") ==
+          static_cast<double>(config.intermediate_size));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "num_hidden_layers"), "num_hidden_layers") ==
+          static_cast<double>(config.num_hidden_layers));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "num_attention_heads"),
+              "num_attention_heads") == static_cast<double>(config.num_attention_heads));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "num_key_value_heads"),
+              "num_key_value_heads") == static_cast<double>(config.num_key_value_heads));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "head_dim"), "head_dim") ==
+          static_cast<double>(config.head_dim));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "vocab_size"), "vocab_size") ==
+          static_cast<double>(config.vocab_size));
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "rms_norm_eps"), "rms_norm_eps") ==
+          config.rms_norm_eps);
+    CHECK(jarvis_test::number(
+              jarvis_test::member(fixture_config, "rope_theta"), "rope_theta") ==
+          config.rope_theta);
+
+    const auto& fixture_input = jarvis_test::object(
+        jarvis_test::member(root, "input_token_ids"), "NumPy fixture token IDs");
+    CHECK(jarvis_test::sizes(
+              jarvis_test::member(fixture_input, "shape"), "token ID shape") ==
+          std::vector<std::size_t>({1U, token_ids.size()}));
+    CHECK(jarvis_test::sizes(
+              jarvis_test::member(fixture_input, "values"), "token IDs") ==
+          std::vector<std::size_t>(token_ids.begin(), token_ids.end()));
+
+    const auto& tolerance = jarvis_test::object(
+        jarvis_test::member(provenance, "float32_tolerance"), "NumPy float32 tolerance");
+    const double absolute_tolerance = jarvis_test::number(
+        jarvis_test::member(tolerance, "absolute"), "absolute tolerance");
+    const double relative_tolerance = jarvis_test::number(
+        jarvis_test::member(tolerance, "relative"), "relative tolerance");
+    CHECK(absolute_tolerance == 2e-5);
+    CHECK(relative_tolerance == 2e-5);
+    const auto& expected_logits = jarvis_test::object(
+        jarvis_test::member(root, "expected_logits"), "NumPy expected logits");
+    CHECK(jarvis::model::detail::as_string(
+              jarvis_test::member(expected_logits, "dtype"), "NumPy logits dtype") == "F32");
+    const std::vector<std::size_t> expected_shape = jarvis_test::sizes(
+        jarvis_test::member(expected_logits, "shape"), "logit shape");
+    CHECK(expected_shape ==
+          std::vector<std::size_t>({1U, token_ids.size(), config.vocab_size}));
+    compare_tensor_to_values(
+        actual, expected_shape,
+        jarvis_test::floats(jarvis_test::member(expected_logits, "values"), "logit values"),
+        absolute_tolerance, relative_tolerance);
+}
+
+void test_full_model_reference(
+    const Precision precision,
+    const bool tied_embeddings,
+    const jarvis_test::JsonValue& numpy_fixture) {
     BuiltModel built = build_model(precision, tied_embeddings);
     CHECK(built.model.config().num_hidden_layers == 2U);
     CHECK(built.model.config().hidden_size == 4U);
@@ -685,6 +786,9 @@ void test_full_model_reference(const Precision precision, const bool tied_embedd
     const std::vector<float> expected =
         reference_forward(token_ids, built.model.config(), built.weights);
     compare_tensor_to_values(logits, {1U, token_ids.size(), 7U}, expected);
+    if (precision == Precision::F32 && tied_embeddings) {
+        compare_numpy_model_fixture(logits, numpy_fixture, token_ids, built.model.config());
+    }
 
     const std::array<std::size_t, 4> different_future{{1U, 2U, 6U, 4U}};
     const Tensor alternate = built.model.forward(token_tensor(different_future));
@@ -946,9 +1050,12 @@ void test_failed_cached_forward_does_not_commit() {
 
 int main() {
     try {
-        test_full_model_reference(Precision::F32, true);
-        test_full_model_reference(Precision::BF16, false);
-        test_full_model_reference(Precision::Mixed, true);
+        std::string numpy_fixture_text;
+        const jarvis_test::JsonValue numpy_fixture = jarvis_test::parse_fixture(
+            JARVIS_QWEN3_MODEL_NUMPY_GOLDEN_FILE, numpy_fixture_text);
+        test_full_model_reference(Precision::F32, true, numpy_fixture);
+        test_full_model_reference(Precision::BF16, false, numpy_fixture);
+        test_full_model_reference(Precision::Mixed, true, numpy_fixture);
         test_kv_cache_and_generation(Precision::F32, true);
         test_kv_cache_and_generation(Precision::BF16, false);
         test_incremental_generation_and_cancellation();
