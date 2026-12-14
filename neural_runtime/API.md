@@ -35,6 +35,12 @@ jarvis_runtime_destroy(runtime);
 
 Model/runtime diagnostics explicitly report `tokenizer_assets_provenance_verified=false`, `text_generation_ready=false`, and `official_checkpoint_validated=false` for this implementation. The capability JSON reports token-ID streaming/cancellation separately from tokenizer integration, experimental text API availability, production text generation, and sampling.
 
+### H5.1 trust flags and restart behavior
+
+`tokenizer_assets_provenance_verified` and `official_qwen3_0_6b_checkpoint_validated` are separate, hard-false native capability constants. Local tokenizer hashes/config checks and reference goldens do not set the first; checkpoint shape/load success does not set the second. `tokenizer_ready` only reports that a tokenizer handle is loaded, and `model_loaded`/model state only reports local runtime validation. `NativeBackendAdapter.text_generation_ready` requires both independent flags in addition to the required API/runtime/model states; a missing or false field from an older/malformed capability response fails closed through Python's `dict.get(..., False)` behavior.
+
+No positive trust result is written to disk or restored from a cache. Each new native runtime reports both flags false; the test suite checks the same invariant before and after synthetic model/tokenizer loads and after constructing a fresh runtime. Runtime initialization/load errors and stale checkpoint errors remain conservative; a prior checkpoint load error can continue to appear in adapter status until a successful retry clears it, but cannot grant trust or text readiness. This is an invariant review, not an independent provenance or official-checkpoint verification mechanism. See [`QWEN3_MODEL.md`](QWEN3_MODEL.md) for the checkpoint evidence still required.
+
 ## Sessions, logits, and synchronous generation
 
 A session has a fixed batch size and independent per-layer F32 K/V cache. Create distinct handles for distinct conversations. Operations on one session are serialized by its lock; different sessions can execute concurrently, and the native tests exercise both independent-session overlap and same-session serialization. Destroying a model expires its sessions; reset and destroy remain safe.
