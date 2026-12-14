@@ -297,6 +297,33 @@ void test_malformed_files() {
     expect_invalid(
         R"({"x":{"dtype":"F32","shape":[18446744073709551615,2],"data_offsets":[0,0]}})",
         {}, "shape overflows");
+    expect_invalid(
+        R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}})",
+        {std::byte{0}, std::byte{0}}, "data range exceeds the file");
+    expect_invalid(
+        R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0,18446744073709551615]}})",
+        {}, "data range exceeds the file");
+    expect_invalid(
+        R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[4,0]}})",
+        {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}},
+        "reversed data offsets");
+    expect_invalid(
+        R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0]}})",
+        {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}},
+        "data_offsets must contain exactly two values");
+    expect_invalid(
+        R"({"w":{"shape":[1],"data_offsets":[0,4]}})",
+        {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}},
+        "missing dtype, shape, or data_offsets");
+    expect_invalid(
+        R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4],"name":"extra"}})",
+        {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}},
+        "unexpected descriptor fields");
+    expect_invalid(
+        R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}})",
+        {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0},
+         std::byte{0}, std::byte{0}, std::byte{0}, std::byte{0}},
+        "unreferenced trailing bytes");
 }
 
 }  // namespace

@@ -42,13 +42,15 @@ Only `F32` and `BF16` are accepted because the underlying Safetensors reader sup
 
 `SafetensorsTensor::to_tensor()` copies one validated F32/BF16 little-endian payload into a 64-byte-aligned `Tensor`, preserving its dtype and converting byte order on big-endian hosts. `Qwen3Weights::load()` materializes a validated single-file or sharded `Qwen3Checkpoint` into an owning tensor map under one shared `MemoryManager` budget. When embeddings are tied, `lm_head.weight` aliases the embedding storage instead of consuming another allocation. `materialized_bytes()` reports owned tensor bytes, and a failed budget allocation releases any partial materialization during stack unwinding.
 
-Stage G's standalone `Qwen3DecoderLayer` now consumes these weights by reference for one layer, so it does not rematerialize or copy the full checkpoint. The separately exposed embedding lookup is not yet joined to a top-level model pipeline. Mapped source-file bytes are outside the manager's accounting.
+`Qwen3Model` composes the full configured embedding → decoder-layer stack → final norm → LM head path, and exposes token-ID forward, incremental cache, and deterministic greedy generation APIs. The standalone `Qwen3DecoderLayer` also consumes these weights by reference for one layer, so it does not rematerialize or copy the full checkpoint. Mapped source-file bytes are outside the manager's accounting.
 
-## Not yet implemented
+## Current compatibility and provenance gates
 
-- Verifying an official Qwen3-0.6B revision or running a real-checkpoint integration test. Current checkpoint and decoder tests use synthetic files and weights.
-- Executing all configured layers, final normalization/LM head, generation, or managing a loaded inference-model lifecycle.
-- Safetensors dtypes beyond F32/BF16, weight conversion, and JRM.
+- No official Qwen3-0.6B files are present in the current workspace, and the canonical pinned Hugging Face revision/tree has not been independently verified here. Existing checkpoint, full-model, and generation tests use temporary synthetic files and weights; they do not establish real-checkpoint compatibility or inference.
+- `Qwen3Config` parses the implemented Qwen3 field subset and rejects unsupported attention/RoPE profiles; unknown extra JSON fields are ignored rather than certified. The exact official config must still be inspected and compared field by field.
+- The Safetensors reader accepts only F32 and BF16. Synthetic full-model BF16 tests cover reader, materialization, mixed operations, cache and greedy generation, but do not establish the official artifact's dtype or behavior on its real tensors. F16 and quantized dtypes remain unsupported.
+- Native application text readiness remains separately gated on independent tokenizer and official-checkpoint provenance plus application integration. The default backend and empty `native_model_path` are unchanged.
+- JRM is not specified or implemented.
 
 The shared parser accepts integer and finite decimal/exponent JSON numbers; Safetensors shape/offset fields and index `metadata.total_size` are required to be unsigned integers, and Safetensors metadata values must be strings. Synthetic valid/corrupt fixtures pass, but no real-model integration test has run.
 

@@ -442,6 +442,16 @@ void test_required_names_and_shapes() {
         expect_checkpoint_error(directory.path(),
                                 "shape [3, 4]; expected [4, 4]");
     }
+    {
+        TemporaryModelDirectory directory;
+        write_config(directory.path(), false);
+        auto tensors = make_model_tensors(false, true);
+        tensors.push_back(FixtureTensor{
+            "unexpected.extra.weight", {1U}, std::vector<std::byte>(4U, std::byte{0})});
+        (void)write_safetensors(directory.path() / "model.safetensors", tensors);
+        expect_checkpoint_error(directory.path(),
+                                "supported Qwen3 structure allows at most 25");
+    }
 }
 
 void test_index_failures_and_path_safety() {
