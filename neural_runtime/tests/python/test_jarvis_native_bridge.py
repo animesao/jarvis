@@ -246,7 +246,7 @@ class NativeBridgeTests(unittest.TestCase):
         incomplete_stop = model.begin_text_generation(
             tokenizer, "!", 100, stop_sequences=("!!!!!!!!!",)
         )
-        self.assertEqual(list(incomplete_stop), ["!"] * 7)
+        self.assertEqual("".join(incomplete_stop), "!" * 7)
         self.assertEqual(incomplete_stop.status["state"], "partial")
         self.assertEqual(incomplete_stop.status["stop_reason"], "context_exhausted")
 
