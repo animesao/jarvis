@@ -11,6 +11,16 @@ import brain
 
 
 class BrainConfigTests(unittest.TestCase):
+    def test_packaged_default_selects_only_the_native_runtime(self) -> None:
+        config = json.loads(Path(brain.CONFIG_PATH).read_text(encoding="utf-8"))
+        self.assertEqual(config["backend"], "native")
+        self.assertEqual(config["native_model_id"], "Qwen/Qwen3-0.6B")
+        self.assertEqual(config["native_library"], "")
+        self.assertEqual(config["native_model_path"], "")
+        self.assertEqual(config["native_tokenizer_path"], "")
+        self.assertNotIn("python_provider", config)
+        self.assertNotIn("ollama_url", config)
+
     def test_source_mode_reads_and_writes_repository_config(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.json"

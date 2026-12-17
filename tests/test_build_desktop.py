@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from tools import build_desktop
+from neural_runtime import bridge as native_bridge
 from tools.build_desktop import _patch_portaudio_cmake_minimum
 
 
@@ -35,6 +38,75 @@ class PortAudioCMakeTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "changed unexpectedly"):
                 _patch_portaudio_cmake_minimum(cmake_lists)
+
+
+class NativeRuntimePackagingTests(unittest.TestCase):
+    def test_native_build_fails_clearly_without_cmake(self) -> None:
+        with patch.object(build_desktop.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "CMake 3.20 or newer"):
+                build_desktop._build_native_runtime()
+
+    def test_native_release_library_is_built_smoke_tested_and_staged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_dir = root / "build" / "native-runtime-release"
+            source_library = build_dir / "libjarvis_native.so.0.1.0"
+            commands = []
+
+            def run(command, check):
+                commands.append(command)
+                self.assertTrue(check)
+                if "--build" in command:
+                    build_dir.mkdir(parents=True, exist_ok=True)
+                    source_library.write_bytes(b"native library fixture")
+
+            class SmokeRuntime:
+                def __init__(self, *, library_path):
+                    self.library_path = Path(library_path)
+                    self.closed = False
+
+                @property
+                def capabilities(self):
+                    return {"runtime_abi_version": 1, "inference_api_version": 1}
+
+                @property
+                def status(self):
+                    return {"model_loaded": False}
+
+                def close(self):
+                    self.closed = True
+
+            with (
+                patch.object(build_desktop, "ROOT", root),
+                patch.object(build_desktop.shutil, "which", return_value="/usr/bin/cmake"),
+                patch.object(build_desktop.subprocess, "run", side_effect=run),
+                patch("neural_runtime.bridge.ExperimentalNativeRuntime", SmokeRuntime),
+            ):
+                staged = build_desktop._build_native_runtime()
+
+            self.assertEqual(staged.name, "libjarvis_native.so")
+            self.assertEqual(staged.read_bytes(), b"native library fixture")
+            self.assertEqual(len(commands), 2)
+            self.assertIn("-DJARVIS_BUILD_TESTS=OFF", commands[0])
+            self.assertIn("jarvis_native", commands[1])
+            self.assertIn("--parallel", commands[1])
+
+    def test_bridge_discovers_only_the_packaged_library_next_to_its_module(self) -> None:
+        if os.name == "nt":
+            library_name = "jarvis_native.dll"
+        elif sys.platform == "darwin":
+            library_name = "libjarvis_native.dylib"
+        else:
+            library_name = "libjarvis_native.so"
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / "neural_runtime"
+            package.mkdir()
+            module_path = package / "bridge.py"
+            module_path.write_text("# test module path\n", encoding="utf-8")
+            library_path = package / library_name
+            library_path.write_bytes(b"native library fixture")
+            with patch.object(native_bridge, "__file__", str(module_path)):
+                self.assertEqual(native_bridge._bundled_library_path(), library_path)
 
 
 class DesktopAssetVerificationTests(unittest.TestCase):

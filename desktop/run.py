@@ -60,19 +60,12 @@ def text_mode(cfg: dict, lang: str) -> None:
                 execution = getattr(brain, "last_request", {})
                 if not isinstance(execution, dict):
                     execution = {}
-                provider = execution.get("provider") or (
-                    getattr(brain, "backend", None)
-                    if error.backend == "python"
-                    else "native"
-                )
+                provider = execution.get("provider") or "native"
                 print(
                     f"[backend] request failed backend={error.backend} provider={provider} "
                     f"category={error.category.value} detail={error.diagnostic_message}"
                 )
-                if error.backend == "python":
-                    answer = f"Ошибка ядра: {error.diagnostic_message}"
-                else:
-                    answer = error.message_for(lang)
+                answer = error.message_for(lang)
             except Exception as error:  # noqa: BLE001 - keep unexpected failures visible
                 answer = f"Ошибка ядра: {error}"
         print(f"Джарвис: {answer}\n")

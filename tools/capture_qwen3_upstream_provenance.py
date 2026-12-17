@@ -818,8 +818,16 @@ def _verify_production_gates(repository_root: Path) -> dict[str, Any]:
     lock = _read_json_file(repository_root / "neural_runtime" / "qwen3_checkpoint_artifacts.json")
     if not isinstance(application, dict) or not isinstance(lock, dict):
         raise CaptureError("application config or checkpoint lock is not a JSON object", category="production_gate_contract_failure")
-    if application.get("backend") != "auto" or application.get("native_model_path") != "":
-        raise CaptureError("application backend/path no longer match the required fail-closed values", category="production_gate_contract_failure")
+    application_backend = application.get("backend")
+    if (
+        application_backend != "native"
+        or application.get("native_model_path") != ""
+        or application.get("native_tokenizer_path") != ""
+    ):
+        raise CaptureError(
+            "application must select the native-only backend while keeping model and tokenizer paths empty",
+            category="production_gate_contract_failure",
+        )
     evidence = lock.get("evidence")
     source = lock.get("source")
     if not isinstance(evidence, dict) or not isinstance(source, dict):
@@ -835,8 +843,9 @@ def _verify_production_gates(repository_root: Path) -> dict[str, Any]:
             raise CaptureError(f"checkpoint lock trust field {field} must remain false", category="production_gate_contract_failure")
     return {
         "verified": True,
-        "application_backend": application["backend"],
+        "application_backend": application_backend,
         "native_model_path": application["native_model_path"],
+        "native_tokenizer_path": application["native_tokenizer_path"],
         "tokenizer_assets_provenance_verified": False,
         "official_qwen3_0_6b_checkpoint_validated": False,
         "native_application_text_readiness_enabled": False,

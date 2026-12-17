@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
 from ai_backends.contracts import BackendError, BackendStatus, ErrorCategory
-from ai_backends.python_backend import PythonBackendAdapter
+from ai_backends.native_backend import NativeBackendAdapter
 from brain import JarvisBrain
 import webapp.server as web_server
 
@@ -35,7 +35,7 @@ def _status(
         inference_state="ready" if ready else "unavailable",
         token_id_inference_ready=False,
         text_generation_ready=ready,
-        provider="ollama" if identity == "python" else identity,
+        provider=identity,
         error_category=error.category if error else None,
         capabilities={"text_generation": ready},
         timings_ms={"request_routing": 0.01},
@@ -45,17 +45,15 @@ def _status(
 
 class FakeBrain:
     def __init__(
-        self, identity: str = "python", error: BackendError | None = None
+        self, identity: str = "native", error: BackendError | None = None
     ) -> None:
         self.config = {"language": "en"}
         self.backend_identity = identity
-        self.backend = "ollama" if identity == "python" else identity
+        self.backend = identity
         self.status = _status(
             identity,
-            state="inference_ready"
-            if error is None and identity == "python"
-            else "not_ready",
-            ready=error is None and identity == "python",
+            state="ready" if error is None else "not_ready",
+            ready=error is None,
             error=error,
         )
         self.loading = False
@@ -105,11 +103,29 @@ class WebBackendStatusTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read().decode("utf-8"))
 
-    def test_health_reports_selected_backend_provider_and_readiness(self) -> None:
+    def test_serves_preview_html_and_same_origin_ui_assets(self) -> None:
+        with urllib.request.urlopen(f"{self.base_url}/", timeout=2) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get_content_type(), "text/html")
+            html = response.read().decode("utf-8")
+        self.assertIn('href="/static/app.css"', html)
+        self.assertIn('src="/static/app.js"', html)
+        self.assertIn("welcome-message", html)
+
+        for path, expected_type, marker in (
+            ("/static/app.css", "text/css", "@media (max-width: 780px)"),
+            ("/static/app.js", "text/javascript", "fetch('/api/health'"),
+        ):
+            with urllib.request.urlopen(f"{self.base_url}{path}", timeout=2) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers.get_content_type(), expected_type)
+                self.assertIn(marker, response.read().decode("utf-8"))
+
+    def test_health_reports_native_backend_readiness(self) -> None:
         status, data = self._request("/api/health")
         self.assertEqual(status, 200)
-        self.assertEqual(data["backend_identity"], "python")
-        self.assertEqual(data["provider"], "ollama")
+        self.assertEqual(data["backend_identity"], "native")
+        self.assertEqual(data["provider"], "native")
         self.assertEqual(data["status"], "ready")
         self.assertTrue(data["backend_status"]["text_generation_ready"])
 
@@ -128,7 +144,7 @@ class WebBackendStatusTests(unittest.TestCase):
         self.assertFalse(data["backend_status"]["text_generation_ready"])
         self.assertNotIn("internal native capability string", data["error"])
 
-    def test_chat_routes_to_python_and_preserves_conversation_identity(self) -> None:
+    def test_chat_routes_to_native_and_preserves_conversation_identity(self) -> None:
         payload = {
             "messages": [{"role": "user", "content": "hello"}],
             "language": "en",
@@ -137,20 +153,17 @@ class WebBackendStatusTests(unittest.TestCase):
         status, data = self._request("/api/chat", payload)
         self.assertEqual(status, 200)
         self.assertEqual(data["reply"], "test reply")
-        self.assertEqual(data["executor"], "python")
-        self.assertEqual(data["provider"], "ollama")
+        self.assertEqual(data["executor"], "native")
+        self.assertEqual(data["provider"], "native")
         self.assertEqual(self.fake_brain.requests[0][2], "web-tab-42")
 
-    def test_chat_labels_the_provider_that_actually_generated_the_reply(self) -> None:
-        actual_brain = JarvisBrain({"backend": "auto", "model": "qwen3:0.6b"})
+    def test_chat_labels_the_native_executor(self) -> None:
+        actual_brain = JarvisBrain({"backend": "native"})
         web_server.brain = actual_brain
         try:
             with (
                 patch.object(
-                    PythonBackendAdapter, "_ollama_ready", return_value=(True, None)
-                ),
-                patch.object(
-                    PythonBackendAdapter, "_reply_ollama", return_value="from ollama"
+                    NativeBackendAdapter, "generate_reply", return_value="from native"
                 ),
                 patch("webapp.skills_shim.try_skill", return_value=None),
             ):
@@ -159,29 +172,26 @@ class WebBackendStatusTests(unittest.TestCase):
                     {
                         "messages": [{"role": "user", "content": "hello"}],
                         "language": "en",
-                        "conversation_id": "web-provider-check",
+                        "conversation_id": "web-native-check",
                     },
                 )
         finally:
             actual_brain.close()
         self.assertEqual(status, 200)
-        self.assertEqual(data["reply"], "from ollama")
-        self.assertEqual(data["executor"], "python")
-        self.assertEqual(data["selected_backend"], "python")
-        self.assertEqual(data["provider"], "ollama")
+        self.assertEqual(data["reply"], "from native")
+        self.assertEqual(data["executor"], "native")
+        self.assertEqual(data["selected_backend"], "native")
+        self.assertEqual(data["provider"], "native")
 
-    def test_error_response_identifies_provider_that_failed(self) -> None:
-        actual_brain = JarvisBrain({"backend": "auto", "model": "qwen3:0.6b"})
+    def test_error_response_identifies_native_without_fallback(self) -> None:
+        actual_brain = JarvisBrain({"backend": "native"})
         web_server.brain = actual_brain
         try:
             with (
                 patch.object(
-                    PythonBackendAdapter, "_ollama_ready", return_value=(True, None)
-                ),
-                patch.object(
-                    PythonBackendAdapter,
-                    "_reply_ollama",
-                    side_effect=RuntimeError("provider-private-detail"),
+                    NativeBackendAdapter,
+                    "generate_reply",
+                    side_effect=RuntimeError("native-private-detail"),
                 ),
                 patch("webapp.skills_shim.try_skill", return_value=None),
             ):
@@ -190,15 +200,15 @@ class WebBackendStatusTests(unittest.TestCase):
                     {
                         "messages": [{"role": "user", "content": "hello"}],
                         "language": "en",
-                        "conversation_id": "web-provider-error",
+                        "conversation_id": "web-native-error",
                     },
                 )
         finally:
             actual_brain.close()
         self.assertEqual(status, 500)
-        self.assertEqual(data["backend_identity"], "python")
-        self.assertEqual(data["provider"], "ollama")
-        self.assertNotIn("provider-private-detail", data["error"])
+        self.assertEqual(data["backend_identity"], "native")
+        self.assertEqual(data["provider"], "native")
+        self.assertNotIn("native-private-detail", data["error"])
 
     def test_native_failure_returns_safe_error_without_fallback_or_reply(self) -> None:
         self.fake_brain = FakeBrain(

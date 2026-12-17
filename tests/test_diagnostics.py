@@ -63,6 +63,7 @@ class DiagnosticsTests(unittest.TestCase):
         with (
             patch.object(diagnostics.sys, "frozen", False, create=True),
             patch.object(diagnostics, "_load_portaudio", return_value=True),
+            patch.object(diagnostics, "_native_library_available", return_value=True),
             patch.object(diagnostics, "_runtime_modules_importable", return_value=True),
             patch.object(diagnostics, "_onnx_cpu_available", return_value=True),
         ):
@@ -81,6 +82,22 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertNotIn(str(self.root), serialized)
         self.assertNotIn("ollama_url", serialized)
 
+    def test_packaged_config_rejects_external_backend_and_relative_native_paths(self) -> None:
+        config_path = self.root / "config.json"
+        original = json.loads(config_path.read_text(encoding="utf-8"))
+        for update in (
+            {"backend": "python"},
+            {"native_model_path": "models/qwen3"},
+            {"native_tokenizer_path": "tokenizer"},
+        ):
+            with self.subTest(update=update):
+                config_path.write_text(
+                    json.dumps(original | update), encoding="utf-8"
+                )
+                self.assertFalse(diagnostics._valid_packaged_config(self.root))
+        config_path.write_text(json.dumps(original), encoding="utf-8")
+        self.assertTrue(diagnostics._valid_packaged_config(self.root))
+
     def test_invalid_version_and_incomplete_assets_fail_their_checks(self) -> None:
         (self.root / "VERSION").write_text("not-a-version\n", encoding="utf-8")
         acoustic_directory = self.root / "assets" / "vosk-en" / "vosk-model-small-en-test" / "am"
@@ -89,6 +106,7 @@ class DiagnosticsTests(unittest.TestCase):
         with (
             patch.object(diagnostics.sys, "frozen", False, create=True),
             patch.object(diagnostics, "_load_portaudio", return_value=True),
+            patch.object(diagnostics, "_native_library_available", return_value=True),
             patch.object(diagnostics, "_runtime_modules_importable", return_value=True),
             patch.object(diagnostics, "_onnx_cpu_available", return_value=True),
         ):

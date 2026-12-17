@@ -1,9 +1,8 @@
-"""J.A.R.V.I.S. application brain and single source of backend selection.
+"""J.A.R.V.I.S. application brain backed exclusively by neural_runtime.
 
-The default Python backend preserves the existing Ollama/Transformers provider
-behavior. Native is an explicit experimental option and currently exposes token
-IDs only; it cannot answer application text requests without tokenizer and
-verified-production-model support. Desktop and web share this orchestration API.
+Desktop and Web share this orchestration API. There is deliberately no external
+inference-runtime selection or fallback; when the native model is not trusted and
+ready, free-form chat fails closed while deterministic local skills remain usable.
 """
 
 from __future__ import annotations
@@ -18,10 +17,6 @@ from dataclasses import replace
 
 from ai_backends.contracts import BackendError, BackendStatus, ErrorCategory
 from ai_backends.native_backend import NativeBackendAdapter
-from ai_backends.python_backend import (
-    PythonBackendAdapter,
-    SYSTEM_PROMPTS as SYSTEM_PROMPTS,
-)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(_HERE, "config.json")
@@ -55,10 +50,7 @@ def save_config(cfg: dict) -> None:
 
 
 class JarvisBrain:
-    """Application orchestrator preserving the Python brain as the default backend."""
-
-    _BACKEND_CHOICES = {"auto", "ollama", "transformers", "python", "native"}
-    _PYTHON_PROVIDER_CHOICES = {"auto", "ollama", "transformers"}
+    """Shared application orchestrator; native inference is the only AI backend."""
 
     def __init__(
         self,
@@ -66,100 +58,101 @@ class JarvisBrain:
         *,
         native_runtime_factory=None,
     ):
-        self.config = config or load_config()
+        self.config = load_config() if config is None else config
         self._lock = threading.RLock()
         self._native_runtime_factory = native_runtime_factory
-        self._selected_identity, self._python_provider = self._resolve_selection(
-            self.config
-        )
-        self._adapter = self._build_adapter(
-            self._selected_identity, self._python_provider
-        )
+        self._selected_identity = self._resolve_selection(self.config)
+        self._adapter = self._build_adapter(self._selected_identity)
         self._last_error = None
         self._routing_ms = 0.0
         self._request_local = threading.local()
 
     @classmethod
-    def _resolve_selection(cls, config: dict) -> tuple[str, str | None]:
+    def _resolve_selection(cls, config: dict) -> str:
         if not isinstance(config, dict):
             raise BackendError(
                 ErrorCategory.CONFIGURATION_INVALID,
                 "application",
                 "config.json must contain a JSON object",
             )
-        selected = config.get("backend", "auto")
-        if not isinstance(selected, str) or selected not in cls._BACKEND_CHOICES:
+        selected = config.get("backend", "native")
+        if selected != "native":
             raise BackendError(
                 ErrorCategory.CONFIGURATION_INVALID,
                 "application",
-                f"unsupported backend selection: {selected!r}",
+                "only the native neural_runtime backend is supported; "
+                "external inference backends and automatic fallback are disabled",
             )
-        if selected == "native":
-            library = config.get("native_library", "")
-            model_path = config.get("native_model_path", "")
-            memory_limit = config.get("native_memory_limit_bytes", 0)
-            if not isinstance(library, str) or "\0" in library:
-                raise BackendError(
-                    ErrorCategory.CONFIGURATION_INVALID,
-                    "application",
-                    "native_library must be a string path without NUL characters",
-                )
-            if not isinstance(model_path, str) or "\0" in model_path:
-                raise BackendError(
-                    ErrorCategory.CONFIGURATION_INVALID,
-                    "application",
-                    "native_model_path must be a string path without NUL characters",
-                )
-            if model_path.strip() and not os.path.isabs(os.path.expanduser(model_path)):
-                raise BackendError(
-                    ErrorCategory.CONFIGURATION_INVALID,
-                    "application",
-                    "native_model_path must be an absolute local path",
-                )
-            if (
-                isinstance(memory_limit, bool)
-                or not isinstance(memory_limit, int)
-                or not 0 <= memory_limit <= (1 << 64) - 1
-            ):
-                raise BackendError(
-                    ErrorCategory.CONFIGURATION_INVALID,
-                    "application",
-                    "native_memory_limit_bytes must be a nonnegative uint64 integer",
-                )
-            model_identity = config.get("native_model_id", "Qwen/Qwen3-0.6B")
-            if not isinstance(model_identity, str) or not model_identity.strip():
-                raise BackendError(
-                    ErrorCategory.CONFIGURATION_INVALID,
-                    "application",
-                    "native_model_id must be a nonempty string",
-                )
-            return "native", None
 
-        if selected == "python":
-            provider = config.get("python_provider", "auto")
-            if (
-                not isinstance(provider, str)
-                or provider not in cls._PYTHON_PROVIDER_CHOICES
-            ):
-                raise BackendError(
-                    ErrorCategory.CONFIGURATION_INVALID,
-                    "application",
-                    "python_provider must be auto, ollama, or transformers",
-                )
-            return "python", provider
-        if selected in {"auto", "ollama", "transformers"}:
-            # Backwards-compatible provider values remain Python-backed; auto keeps
-            # its Ollama-then-Transformers behavior without ever selecting Native.
-            return "python", selected
-        raise AssertionError("backend selection validation is incomplete")
-
-    def _build_adapter(self, identity: str, provider: str | None):
-        if identity == "native":
-            return NativeBackendAdapter(
-                self.config,
-                runtime_factory=self._native_runtime_factory,
+        library = config.get("native_library", "")
+        model_path = config.get("native_model_path", "")
+        tokenizer_path = config.get("native_tokenizer_path", "")
+        if not isinstance(library, str) or "\0" in library:
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_library must be a string path without NUL characters",
             )
-        return PythonBackendAdapter(self.config, provider_preference=provider or "auto")
+        if library.strip() and not os.path.isabs(os.path.expanduser(library)):
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_library must be an absolute local path or empty to use the bundled library",
+            )
+        for key, value in (
+            ("native_model_path", model_path),
+            ("native_tokenizer_path", tokenizer_path),
+        ):
+            if not isinstance(value, str) or "\0" in value:
+                raise BackendError(
+                    ErrorCategory.CONFIGURATION_INVALID,
+                    "application",
+                    f"{key} must be a string path without NUL characters",
+                )
+            if value.strip() and not os.path.isabs(os.path.expanduser(value)):
+                raise BackendError(
+                    ErrorCategory.CONFIGURATION_INVALID,
+                    "application",
+                    f"{key} must be an absolute local path",
+                )
+        memory_limit = config.get("native_memory_limit_bytes", 0)
+        if (
+            isinstance(memory_limit, bool)
+            or not isinstance(memory_limit, int)
+            or not 0 <= memory_limit <= (1 << 64) - 1
+        ):
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_memory_limit_bytes must be a nonnegative uint64 integer",
+            )
+        model_identity = config.get("native_model_id", "Qwen/Qwen3-0.6B")
+        if model_identity != "Qwen/Qwen3-0.6B":
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "this native application profile supports only Qwen/Qwen3-0.6B",
+            )
+        max_new_tokens = config.get("max_new_tokens", 220)
+        if (
+            isinstance(max_new_tokens, bool)
+            or not isinstance(max_new_tokens, int)
+            or not 1 <= max_new_tokens <= 32768
+        ):
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "max_new_tokens must be an integer from 1 to 32768",
+            )
+        return "native"
+
+    def _build_adapter(self, identity: str):
+        if identity != "native":
+            raise AssertionError("the application must only construct the native adapter")
+        return NativeBackendAdapter(
+            self.config,
+            runtime_factory=self._native_runtime_factory,
+        )
 
     @property
     def backend_identity(self) -> str:
@@ -168,19 +161,9 @@ class JarvisBrain:
             return self._selected_identity
 
     @property
-    def backend(self) -> str | None:
-        """Legacy provider label (Ollama/Transformers), or Native when selected."""
-        with self._lock:
-            adapter = self._adapter
-            identity = self._selected_identity
-        if identity == "native":
-            return "native"
-        return adapter.provider
-
-    @property
-    def ollama_url(self) -> str:
-        """Backward-compatible view of the legacy local Ollama endpoint."""
-        return self.config.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+    def backend(self) -> str:
+        """Compatibility label for the one supported inference backend."""
+        return "native"
 
     @property
     def loaded(self) -> bool:
@@ -226,21 +209,11 @@ class JarvisBrain:
         }
 
     def load(self) -> None:
-        """Initialize the selected backend; Native never falls back to Python."""
+        """Prepare only the native text path; never select an external fallback."""
         with self._lock:
             adapter = self._adapter
-            identity = self._selected_identity
         try:
-            adapter.initialize()
-            if identity == "native":
-                status = adapter.status(selected=True)
-                if not status.text_generation_ready:
-                    error = status._error or BackendError(
-                        ErrorCategory.MODEL_NOT_READY,
-                        "native",
-                        "native backend is not ready for text generation",
-                    )
-                    raise error
+            adapter.prepare_text_generation()
             with self._lock:
                 self._last_error = None
         except BackendError as error:
@@ -250,7 +223,7 @@ class JarvisBrain:
         except Exception as error:  # noqa: BLE001 - boundary errors remain typed
             wrapped = BackendError(
                 ErrorCategory.BACKEND_UNAVAILABLE,
-                identity,
+                "native",
                 str(error) or type(error).__name__,
             )
             with self._lock:
@@ -284,35 +257,23 @@ class JarvisBrain:
         with self._lock:
             self._routing_ms = route_elapsed
         self._request_local.backend_identity = identity
-        self._request_local.provider = getattr(adapter, "provider", None)
+        self._request_local.provider = "native"
         record_routing = getattr(adapter, "record_routing_time", None)
         if record_routing is not None:
             record_routing(route_elapsed)
         try:
             result = adapter.generate_reply(messages[-12:], language, conversation_id)
-            self._request_local.provider = (
-                getattr(adapter, "provider", None) or identity
-            )
+            self._request_local.provider = "native"
             with self._lock:
                 self._last_error = None
             return result
         except BackendError as error:
-            actual_provider = getattr(adapter, "provider", None)
-            self._request_local.provider = (
-                actual_provider
-                if actual_provider is not None
-                else ("native" if identity == "native" else None)
-            )
+            self._request_local.provider = "native"
             with self._lock:
                 self._last_error = error
             raise
         except Exception as error:  # noqa: BLE001 - prevent raw provider details crossing APIs
-            actual_provider = getattr(adapter, "provider", None)
-            self._request_local.provider = (
-                actual_provider
-                if actual_provider is not None
-                else ("native" if identity == "native" else None)
-            )
+            self._request_local.provider = "native"
             wrapped = BackendError(
                 ErrorCategory.INFERENCE_FAILURE,
                 identity,
@@ -326,14 +287,13 @@ class JarvisBrain:
         """Switch backend explicitly and release all resources owned by the old one."""
         updated_config = dict(self.config)
         updated_config["backend"] = backend
-        identity, provider = self._resolve_selection(updated_config)
-        new_adapter = self._build_adapter(identity, provider)
+        identity = self._resolve_selection(updated_config)
+        new_adapter = self._build_adapter(identity)
         with self._lock:
             old_adapter = self._adapter
             old_adapter.close()
             self.config["backend"] = backend
             self._selected_identity = identity
-            self._python_provider = provider
             self._adapter = new_adapter
             self._last_error = None
             self._routing_ms = 0.0

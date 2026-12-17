@@ -11,7 +11,6 @@ import ctypes.util
 import importlib
 import importlib.util
 import json
-import math
 import os
 import platform
 import re
@@ -29,6 +28,7 @@ _REQUIRED_CHECK_IDS = (
     "assets.piper.ru",
     "assets.piper.en",
     "runtime.portaudio",
+    "runtime.native_library",
     "runtime.modules",
     "runtime.onnx_cpu",
 )
@@ -71,6 +71,10 @@ _CHECK_MESSAGES = {
     "runtime.portaudio": (
         "A 64-bit x86 PortAudio library loaded without opening audio devices.",
         "A compatible 64-bit x86 PortAudio library could not be loaded.",
+    ),
+    "runtime.native_library": (
+        "The packaged neural_runtime library loads with a compatible C ABI.",
+        "The native inference library is missing or incompatible.",
     ),
     "runtime.modules": (
         "Safe runtime modules import; audio and UI modules are present but not initialized.",
@@ -125,17 +129,18 @@ def _valid_packaged_config(root: Path) -> bool:
         return False
 
     required_strings = (
-        "backend", "ollama_url", "model", "hf_model", "language", "greeting",
+        "backend", "native_model_id", "native_checkpoint_artifact_manifest",
+        "language", "greeting",
     )
     if any(not isinstance(config.get(key), str) or not config[key] for key in required_strings):
         return False
-    if config["backend"] not in {"auto", "ollama", "transformers", "python", "native"}:
+    if config["backend"] != "native":
         return False
-    if config.get("python_provider", "auto") not in {"auto", "ollama", "transformers"}:
-        return False
-    for key in ("native_library", "native_model_path"):
+    for key in ("native_library", "native_model_path", "native_tokenizer_path"):
         value = config.get(key, "")
         if not isinstance(value, str) or "\0" in value:
+            return False
+        if value.strip() and not os.path.isabs(os.path.expanduser(value)):
             return False
     native_model_id = config.get("native_model_id", "Qwen/Qwen3-0.6B")
     if not isinstance(native_model_id, str) or not native_model_id.strip():
@@ -145,12 +150,6 @@ def _valid_packaged_config(root: Path) -> bool:
         isinstance(native_memory_limit, bool)
         or not isinstance(native_memory_limit, int)
         or not 0 <= native_memory_limit <= (1 << 64) - 1
-    ):
-        return False
-    if (
-        config["backend"] == "native"
-        and config["native_model_path"].strip()
-        and not os.path.isabs(os.path.expanduser(config["native_model_path"]))
     ):
         return False
     if config["language"] not in {"ru", "en"}:
@@ -164,12 +163,6 @@ def _valid_packaged_config(root: Path) -> bool:
         return False
     if type(config.get("max_new_tokens")) is not int or config["max_new_tokens"] <= 0:
         return False
-    for key in ("temperature", "top_p", "repetition_penalty"):
-        value = config.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return False
-        if not math.isfinite(value):
-            return False
     return True
 
 
@@ -325,6 +318,32 @@ def _runtime_modules_importable() -> bool:
     return ok
 
 
+def _native_library_available() -> bool:
+    """Load the packaged C ABI and query capabilities without opening a model."""
+    runtime = None
+    try:
+        from neural_runtime.bridge import ExperimentalNativeRuntime
+
+        runtime = ExperimentalNativeRuntime()
+        capabilities = runtime.capabilities
+        status = runtime.status
+        return (
+            isinstance(capabilities, dict)
+            and capabilities.get("runtime_abi_version") == 1
+            and capabilities.get("inference_api_version") == 1
+            and isinstance(status, dict)
+            and not status.get("model_loaded", False)
+        )
+    except Exception:  # noqa: BLE001 - report a generic sanitized check result
+        return False
+    finally:
+        if runtime is not None:
+            try:
+                runtime.close()
+            except Exception:
+                pass
+
+
 def _onnx_cpu_available() -> bool:
     try:
         onnxruntime = importlib.import_module("onnxruntime")
@@ -364,6 +383,7 @@ def build_self_test_report(root: Path | None = None) -> dict[str, object]:
             _safe_check("assets.piper.ru", lambda: _valid_piper_pair(root, "ru")),
             _safe_check("assets.piper.en", lambda: _valid_piper_pair(root, "en")),
             _safe_check("runtime.portaudio", _load_portaudio),
+            _safe_check("runtime.native_library", _native_library_available),
             _safe_check("runtime.modules", _runtime_modules_importable),
             _safe_check("runtime.onnx_cpu", _onnx_cpu_available),
         ]

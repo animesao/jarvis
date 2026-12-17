@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import queue
 import types
 import unittest
 from unittest.mock import patch
@@ -17,7 +18,7 @@ class FakeBrain:
         self.requests: list[tuple[list[dict], str, str | None]] = []
         self.closed_conversations: list[str] = []
         self.status = BackendStatus(
-            identity=error.backend if error else "python",
+            identity=error.backend if error else "native",
             state="not_ready" if error else "inference_ready",
             selected=True,
             available=True,
@@ -30,7 +31,7 @@ class FakeBrain:
             inference_state="unavailable" if error else "ready",
             token_id_inference_ready=False,
             text_generation_ready=error is None,
-            provider=None if error else "ollama",
+            provider=None if error else "native",
             capabilities={"text_generation": error is None},
         )
         self.backend = "ollama" if self.status.identity == "python" else "native"
@@ -70,19 +71,61 @@ class DesktopBackendIntegrationTests(unittest.TestCase):
         assistant.say = lambda message: spoken.append(message)
         return assistant, logs, spoken
 
-    def test_desktop_routes_python_reply_and_commits_history_only_on_success(
+    def test_wake_word_announces_listening_and_pauses_mic_during_ack(self) -> None:
+        assistant = object.__new__(JarvisAssistant)
+        events: list[str] = []
+        logs: list[str] = []
+        spoken: list[str] = []
+        notifications: list[tuple[str, bool]] = []
+
+        class WakeMic:
+            def stop(self) -> None:
+                events.append("mic stopped")
+
+            def start(self) -> None:
+                events.append("mic restarted")
+
+        assistant.cfg = {"wake_words": ["jarvis"]}
+        assistant.lang = "en"
+        assistant.state = "idle"
+        assistant._rec = types.SimpleNamespace(
+            feed=lambda _chunk: {"partial": "jarvis", "final": None},
+            reset=lambda: events.append("recognizer reset"),
+        )
+        assistant._mic = WakeMic()
+        assistant._q = queue.Queue()
+        assistant._tts = types.SimpleNamespace(available=True)
+        assistant._utterance = []
+        assistant._last_activity = 0.0
+        assistant.log = logs.append
+        assistant.say = spoken.append
+        assistant.set_notification_handler(
+            lambda message, *, popup: notifications.append((message, popup))
+        )
+
+        with patch.object(assistant, "_beep") as beep:
+            assistant._on_idle(b"wake-word audio")
+
+        self.assertEqual(assistant.state, "active")
+        self.assertEqual(spoken, ["I'm listening, sir. Go ahead."])
+        self.assertEqual(notifications, [("I'm listening, sir.", True)])
+        beep.assert_called_once_with(880, 120)
+        self.assertEqual(events.count("mic stopped"), 1)
+        self.assertEqual(events.count("mic restarted"), 1)
+
+    def test_desktop_routes_native_reply_and_commits_history_only_on_success(
         self,
     ) -> None:
-        brain = FakeBrain(reply="hello from python")
+        brain = FakeBrain(reply="hello from native")
         assistant, _, spoken = self._assistant(brain)
         with patch("desktop.assistant.skills.try_skill", return_value=None):
             assistant._handle_utterance()
-        self.assertEqual(spoken, ["hello from python"])
+        self.assertEqual(spoken, ["hello from native"])
         self.assertEqual(
             assistant._history,
             [
                 {"role": "user", "content": "hello jarvis"},
-                {"role": "assistant", "content": "hello from python"},
+                {"role": "assistant", "content": "hello from native"},
             ],
         )
         self.assertEqual(brain.requests[0][2], "desktop-test-conversation")
@@ -105,19 +148,22 @@ class DesktopBackendIntegrationTests(unittest.TestCase):
         self.assertIn("tokenizer", spoken[0].lower())
         self.assertTrue(any("tokenizer_missing" in entry for entry in logs))
 
-    def test_python_failure_keeps_the_legacy_user_facing_fallback(self) -> None:
+    def test_native_failure_is_reported_without_external_fallback(self) -> None:
         brain = FakeBrain(
             error=BackendError(
                 ErrorCategory.INFERENCE_FAILURE,
-                "python",
-                "provider detail",
+                "native",
+                "native diagnostic detail",
             )
         )
         assistant, logs, spoken = self._assistant(brain)
         with patch("desktop.assistant.skills.try_skill", return_value=None):
             assistant._handle_utterance()
-        self.assertEqual(spoken, ["I couldn't reach the core, sir."])
-        self.assertTrue(any("provider=ollama" in entry for entry in logs))
+        self.assertEqual(
+            spoken,
+            ["The AI backend could not complete the request."],
+        )
+        self.assertTrue(any("provider=native" in entry for entry in logs))
         self.assertEqual(assistant._history, [])
 
     def test_language_change_releases_native_conversation_session(self) -> None:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""J.A.R.V.I.S. — локальный веб-чат поверх SmolLM2.
+"""J.A.R.V.I.S. — web UI over the shared local neural_runtime brain.
 
-Запуск:  python3 webapp/server.py [порт]
-Затем откройте http://localhost:8000
+Run ``python3 webapp/server.py [port]`` and open the printed local address.
+The app does not call Ollama, Transformers, or a cloud inference service.
 """
 from __future__ import annotations
 
@@ -20,6 +20,10 @@ from ai_backends.contracts import BackendError, ErrorCategory  # noqa: E402
 from brain import get_brain  # noqa: E402
 
 STATIC = os.path.join(_HERE, "static")
+_STATIC_ASSETS = {
+    "/static/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
+}
 PORT = (
     int(sys.argv[1])
     if len(sys.argv) > 1 and sys.argv[1].isdigit()
@@ -72,6 +76,10 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             with open(os.path.join(STATIC, "index.html"), "rb") as f:
                 self._send(200, f.read(), "text/html; charset=utf-8")
+        elif path in _STATIC_ASSETS:
+            filename, content_type = _STATIC_ASSETS[path]
+            with open(os.path.join(STATIC, filename), "rb") as f:
+                self._send(200, f.read(), content_type)
         elif path == "/api/health":
             snapshot = brain.status
             readiness = snapshot.as_dict(brain.config.get("language", "ru"))
@@ -194,9 +202,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(execution, dict):
                 execution = {}
             executed_backend = execution.get("backend_identity") or brain.backend_identity
-            provider = execution.get("provider") or (
-                brain.backend if executed_backend == "python" else "native"
-            )
+            provider = execution.get("provider") or "native"
             self._json(200, {
                 "reply": reply,
                 "executor": executed_backend,
@@ -208,9 +214,7 @@ class Handler(BaseHTTPRequestHandler):
             execution = getattr(brain, "last_request", {})
             if not isinstance(execution, dict):
                 execution = {}
-            provider = execution.get("provider") or (
-                "native" if error.backend == "native" else getattr(brain, "backend", None)
-            )
+            provider = execution.get("provider") or "native"
             print(
                 f"[backend] request failed backend={error.backend} provider={provider} "
                 f"category={error.category.value} detail={error.diagnostic_message}",

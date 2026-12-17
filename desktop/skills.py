@@ -42,7 +42,7 @@ _SITES = {
 }
 
 
-def _weather() -> str | None:
+def _weather(lang: str = "ru") -> str | None:
     try:
         req = urllib.request.Request(
             "https://wttr.in/?format=j1", headers={"User-Agent": "curl/8"}
@@ -53,10 +53,18 @@ def _weather() -> str | None:
             data = json.load(response)
         current = data["current_condition"][0]
         area = data["nearest_area"][0]["areaName"][0]["value"]
+        temperature = current["temp_C"]
+        feels_like = current["FeelsLikeC"]
+        description = current["weatherDesc"][0]["value"]
+        wind_speed = current["windspeedKmph"]
+        if lang == "ru":
+            return (
+                f"Погода в {area}: {temperature}°C, ощущается как "
+                f"{feels_like}°C, {description}, ветер {wind_speed} км/ч."
+            )
         return (
-            f"Погода в {area}: {current['temp_C']}°C, ощущается как "
-            f"{current['FeelsLikeC']}°C, {current['weatherDesc'][0]['value']}, "
-            f"ветер {current['windspeedKmph']} км/ч."
+            f"Weather in {area}: {temperature}°C, feels like {feels_like}°C, "
+            f"{description}, wind {wind_speed} km/h."
         )
     except Exception:  # noqa: BLE001
         return None
@@ -136,22 +144,28 @@ def try_skill(text: str, lang: str = "ru", *, tools: AgentToolRegistry | None = 
         r"(который час|сколько времени|текущее время|поторый час|what time|current time)",
         normalized,
     ):
-        return f"Сейчас {now.strftime('%H:%M')}."
+        if lang == "ru":
+            return f"Сейчас {now.strftime('%H:%M')}."
+        return f"It's {now.strftime('%H:%M')}."
     if re.search(
         r"(какое сегодня число|какая сегодня дата|который сегодня день|what.s the date)",
         normalized,
     ):
-        return f"Сегодня {now.strftime('%d.%m.%Y')}."
+        if lang == "ru":
+            return f"Сегодня {now.strftime('%d.%m.%Y')}."
+        return f"Today is {now.strftime('%Y-%m-%d')}."
     if re.search(r"(какой день недели|what day)", normalized):
         if lang == "ru":
             return f"Сегодня {_WEEKDAYS_RU[now.weekday()]}."
         return f"It's {now.strftime('%A')}."
 
     if re.search(r"(погод|weather|температур|дожд|снег|forecast)", normalized):
-        weather = _weather()
+        weather = _weather(lang)
         if weather:
             return weather
-        return "Не смог получить прогноз — проверьте интернет."
+        if lang == "ru":
+            return "Не смог получить прогноз — проверьте интернет."
+        return "I couldn't get the forecast — check your internet connection."
 
     match = re.search(r"^(открой|откройте|запусти|go to|open)\s+(.+)$", normalized)
     if match:
@@ -161,9 +175,10 @@ def try_skill(text: str, lang: str = "ru", *, tools: AgentToolRegistry | None = 
         if url:
             try:
                 webbrowser.open(url)
-                return f"Открываю {url.removeprefix('https://').removeprefix('http://')}."
+                site = url.removeprefix("https://").removeprefix("http://")
+                return f"Открываю {site}." if lang == "ru" else f"Opening {site}."
             except Exception:  # noqa: BLE001
-                return "Не удалось открыть браузер."
+                return "Не удалось открыть браузер." if lang == "ru" else "Could not open the browser."
         return None
 
     return None

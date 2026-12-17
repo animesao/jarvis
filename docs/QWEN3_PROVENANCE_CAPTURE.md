@@ -73,6 +73,6 @@ This stage is provenance plus structural validation only. It does not claim a
 full model load, inference, numerical agreement, generation quality, or
 application readiness. The checkpoint lock remains unmodified;
 `tokenizer_assets_provenance_verified=false`,
-`official_qwen3_0_6b_checkpoint_validated=false`, `native_model_path` stays
-empty, the app backend remains `auto`, and Native application text readiness
-remains disabled.
+`official_qwen3_0_6b_checkpoint_validated=false`, `native_model_path` and
+`native_tokenizer_path` stay empty, and the app selects only `neural_runtime`.
+Native application text readiness remains disabled.

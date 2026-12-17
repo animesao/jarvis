@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 from agent_tools import (
     AgentToolRegistry,
-    WebPage,
     WebResearchClient,
     WebSearchResult,
     WebToolError,
@@ -175,7 +174,10 @@ class WebResearchTests(unittest.TestCase):
 
     def test_fetch_rejects_malformed_url_and_mixed_public_private_dns(self) -> None:
         opener = FakeOpener()
-        resolver = lambda _host: ["93.184.216.34", "10.0.0.5"]
+
+        def resolver(_host: str) -> list[str]:
+            return ["93.184.216.34", "10.0.0.5"]
+
         client = WebResearchClient(opener=opener, resolver=resolver)
         for url in (
             "https://[broken/",
@@ -306,8 +308,14 @@ class SharedSkillTests(unittest.TestCase):
     def test_existing_local_skills_and_site_allowlist(self) -> None:
         self.assertTrue(skills.try_skill("который час").startswith("Сейчас "))
         self.assertTrue(skills.try_skill("какая сегодня дата").startswith("Сегодня "))
-        with patch("desktop.skills._weather", return_value="Тестовая погода"):
+        self.assertTrue(skills.try_skill("what time is it", "en").startswith("It's "))
+        self.assertTrue(skills.try_skill("what's the date", "en").startswith("Today is "))
+        with patch("desktop.skills._weather", return_value="Тестовая погода") as weather:
             self.assertEqual(skills.try_skill("какая погода"), "Тестовая погода")
+            weather.assert_called_once_with("ru")
+        with patch("desktop.skills._weather", return_value="Test weather") as weather:
+            self.assertEqual(skills.try_skill("what is the weather", "en"), "Test weather")
+            weather.assert_called_once_with("en")
 
         with patch("desktop.skills.webbrowser.open") as open_browser:
             answer = skills.try_skill("открой github")

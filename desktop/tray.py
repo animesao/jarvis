@@ -1,8 +1,6 @@
 """Иконка в трее (pystray): прослушивание, язык, выход."""
 from __future__ import annotations
 
-import threading
-
 from PIL import Image, ImageDraw
 
 
@@ -28,8 +26,28 @@ def run_tray(assistant, config: dict, on_quit) -> None:
 
     def set_icon() -> None:
         icon.icon = _make_image(assistant.listening)
-        icon.title = ("J.A.R.V.I.S. — слушаю" if assistant.listening
-                      else "J.A.R.V.I.S. — выключен")
+        if assistant.active:
+            icon.title = "J.A.R.V.I.S. — слушаю вас"
+        elif assistant.listening:
+            icon.title = "J.A.R.V.I.S. — жду слово «Джарвис»"
+        else:
+            icon.title = "J.A.R.V.I.S. — выключен"
+
+    def notify_user(message: str, *, popup: bool = False) -> None:
+        set_icon()
+        try:
+            icon.update_menu()
+        except Exception as error:  # noqa: BLE001 - keep tray updates best-effort
+            assistant.log(f"⚠ tray menu update unavailable: {type(error).__name__}")
+        native_notify = getattr(icon, "notify", None)
+        if popup and callable(native_notify):
+            try:
+                native_notify(message, title="J.A.R.V.I.S.")
+            except Exception as error:  # noqa: BLE001 - keep native toasts best-effort
+                assistant.log(f"⚠ native notification unavailable: {type(error).__name__}")
+
+    assistant.set_notification_handler(notify_user)
+    set_icon()
 
     def toggle_listen(item) -> None:
         if assistant.listening:

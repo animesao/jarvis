@@ -2,83 +2,74 @@
 
 ## Scope and current readiness
 
-`brain.JarvisBrain` is the application orchestrator shared by the desktop and web processes. It selects one backend, forwards text requests, exposes a sanitized readiness snapshot, and owns backend shutdown. The common contract and error/status types are in `ai_backends/contracts.py`; provider-specific work is kept in the adapters.
+`brain.JarvisBrain` is the single text-inference orchestrator shared by Desktop and Web. The application constructs only `NativeBackendAdapter`, backed by the C++20 `neural_runtime` library through `neural_runtime/bridge.py`. `auto`, Python, Ollama, and Transformers are rejected as application backend choices; no inference fallback exists. `ai_backends/python_backend.py` remains only for direct legacy regression coverage and is not imported by the brain.
 
-The Python backend remains the default. The Native backend is explicit and experimental. H5 adds a pinned tokenizer/template C ABI and a UTF-8-safe incremental text stream over the existing greedy token-ID generator. These are developer APIs only: Native application text remains disabled because local tokenizer provenance and the official `Qwen/Qwen3-0.6B` checkpoint have not been independently verified. The application config points to a separate checkpoint artifact lock pinning `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca` and the expected single-file weight digest; this is a checkpoint-specific declaration, not an inference from the tokenizer pin. The canonical tree/digest comparison remains unresolved, no checkpoint is present, and the native trust flag stays false. Selecting Native never falls back to Python and never returns a fabricated model answer.
+The Native chat path is wired to check readiness, load the configured local tokenizer/model, render the pinned chat template, and collect UTF-8 text chunks. It fails closed unless native API support, independently verified tokenizer provenance, and official-checkpoint validation all pass. The trust flags are still hard-false in the native runtime, and this checkout has no official model weights or configured model/tokenizer paths. Thus `text_generation_ready` remains false; plumbing tests with mocked trust flags are not real-model or provenance evidence.
 
 ## Components
 
 | Component | Responsibility |
 | --- | --- |
-| `brain.JarvisBrain` | Single source of selection; keeps the `reply(messages, language)` interface and adds optional conversation identity, status, and Native-only token-ID forwarding. |
-| `PythonBackendAdapter` | Preserves Ollama `/api/chat` and Transformers `generate()` behavior, including the legacy `auto` preference (Ollama first, then Transformers). Transformers inference stays serialized by its existing model lock. |
-| `NativeBackendAdapter` | Wraps `neural_runtime.bridge.ExperimentalNativeRuntime`; does not reimplement ABI calls or tensor/model logic. It checks the runtime ABI and inference API versions through the bridge, consumes its capabilities/status, owns one model/runtime and independent conversation sessions, and maps native exceptions into application errors. |
-| Desktop | Uses the shared `JarvisBrain`; config remains the selection source. The tray displays selected identity/readiness. Skills continue to run through the existing local-skill path. |
-| Web | Uses the same `JarvisBrain` and `config.json`; `/api/health` reports selected backend, provider, capabilities, readiness, and safe error category. `/api/chat` reports `executor` separately so local skills are not attributed to the AI backend. |
+| `brain.JarvisBrain` | Enforces the single `native` backend, validates local configuration, shares the `reply(messages, language)` interface, exposes readiness/status, and owns Native shutdown. |
+| `NativeBackendAdapter` | Owns the C ABI runtime, model/tokenizer handles and text-generation handles. It checks readiness before loading production artifacts and maps native failures into safe application errors. |
+| `neural_runtime.bridge` | Loads a local shared library from explicit `native_library`, `JARVIS_NATIVE_LIBRARY`, the package directory, or the source build staging directory. It does not search arbitrary system libraries, download assets, or invoke another inference engine. |
+| Desktop | Uses the shared `JarvisBrain`. The wake-word acknowledgement, offline speech stack and deterministic local skills remain separate from model readiness. |
+| Web | Uses the same `JarvisBrain` and configuration. `/api/health` reports Native readiness; `/api/chat` identifies local-skill responses separately from Native inference. |
+| `PythonBackendAdapter` | Not selectable from the app and never constructed by `JarvisBrain`; retained temporarily for isolated legacy tests during migration. |
 
-## Configuration and selection
+## Configuration and library/model management
 
-The default `config.json` value remains `"backend": "auto"`; it selects the legacy **Python** backend and preserves Ollama-then-Transformers fallback. Existing `"ollama"` and `"transformers"` values remain supported. For explicit Python selection, use `"backend": "python"` and `"python_provider": "auto" | "ollama" | "transformers"`.
-
-Native is opt-in:
+The packaged `config.json` has `backend: "native"`. There are no per-surface backend settings. `brain.py` rejects legacy/unknown backend selections rather than silently migrating them to an external runtime.
 
 ```json
 {
   "backend": "native",
   "native_library": "",
   "native_model_path": "",
+  "native_tokenizer_path": "",
   "native_model_id": "Qwen/Qwen3-0.6B",
-  "native_memory_limit_bytes": 0
+  "native_checkpoint_artifact_manifest": "neural_runtime/qwen3_checkpoint_artifacts.json",
+  "native_memory_limit_bytes": 0,
+  "max_new_tokens": 220
 }
 ```
 
-`native_library` may name a locally built shared library; when empty, the existing bridge uses `JARVIS_NATIVE_LIBRARY` or the platform library search. `native_model_path`, when configured, must be an absolute local directory. Neither field triggers a build, download, or model substitution. The default model path is intentionally empty. Do not set it to a synthetic test fixture. Edit the app configuration and restart to select another backend; no separate desktop/web selectors can disagree.
+- `native_library`: absolute local shared-library path, or empty to use the packaged library / local `build/native-runtime-package` staging copy. `JARVIS_NATIVE_LIBRARY` is also supported for developer runs.
+- `native_model_path`: absolute local checkpoint directory. The app never downloads or substitutes model files.
+- `native_tokenizer_path`: absolute local directory of the pinned tokenizer assets. The app never downloads these files.
+- `native_model_id` and the artifact manifest identify the expected Qwen3 checkpoint; `native_memory_limit_bytes` sets the native runtime memory budget.
 
-Invalid backend values, malformed Native settings, missing libraries, and ABI mismatches are explicit failures. A Native selection is never rewritten to Python. The `auto` mode's provider fallback is the pre-existing Python behavior and only applies when Python/auto was selected.
+The default model and tokenizer paths intentionally remain empty. An invalid/relative path, missing library, ABI mismatch, missing checkpoint, or missing tokenizer is surfaced as an error. The local checkpoint intake verifier can compare a directory with the checked-in size/hash pin, but that comparison alone does not prove upstream provenance or model compatibility. No user should be told to install Ollama or another inference service.
 
-## Readiness and capabilities
+## Readiness and fail-closed gates
 
-`BackendStatus` reports the selected identity separately from provider and readiness. It includes `available`, `initialized`, `model_state`, `model_ready`, `tokenizer_state`, `token_id_inference_ready`, `text_generation_ready`, capabilities, error category, and measured timings. The Web health endpoint serializes the same snapshot; Desktop logs it and shows its state in the tray. These surfaces do not expose native pointers or raw exception text to end users.
+`BackendStatus` separates selected identity from readiness and includes library/runtime initialization, model/tokenizer states, token-ID and text-generation capability, a sanitized error category, timings and native diagnostics. The desktop tray/logs and Web health endpoint use the same status source.
 
-Native readiness distinguishes:
+Native text readiness requires all of the following:
 
-- `not_initialized`, `runtime_library_missing`, and `abi_incompatible`;
-- `runtime_initialized` when library/ABI/runtime setup succeeds;
-- `model_configuration_unavailable` when no path or `config.json` is available;
-- `checkpoint_missing` when the path or expected weights/shards are absent;
-- `checkpoint_invalid` for malformed config/index or native load validation failures;
-- `tokenizer_unavailable` when the required pinned tokenizer API or its local assets are unavailable;
-- `model_partially_initialized` / `structurally_loaded_unverified` for a model loaded only through the explicit token-ID API but not verified as production;
-- `inference_unavailable` or `token_id_only_unverified` for token-ID capability/readiness.
+1. compatible runtime ABI and text-generation/tokenizer APIs;
+2. a configured local checkpoint and tokenizer directory that the native runtime can load;
+3. `tokenizer_assets_provenance_verified=true` from an independently reviewed upstream provenance process;
+4. `official_qwen3_0_6b_checkpoint_validated=true` after real checkpoint validation.
 
-The app never reports Native `model_ready` or `text_generation_ready` from structural shape validation alone. H5/H5.1/H5.2 reports `tokenizer_integration=true`, `text_generation_api=true`, `text_generation=false`, `tokenizer_assets_provenance_verified=false`, and `official_qwen3_0_6b_checkpoint_validated=false`. The Native adapter's readiness gate requires both independent tokenizer provenance and official-checkpoint validation, plus the runtime/model/text API prerequisites. Local tokenizer hash/config/reference checks establish local integrity, profile compatibility, and reference behavior—not immutable-source provenance. A structurally loadable model does not establish official checkpoint identity. The native trust fields are hard-false constants with no persisted positive result; a fresh runtime starts false, and missing fields default false in the adapter. A cached checkpoint error may remain visible until a successful retry clears it, which is conservative and cannot grant readiness. A configured model's files may be inspected for presence, but normal text requests do not load weights. Only explicit Native token-ID methods load a configured local model; the experimental bridge's text API is not used as a chat fallback or by either UI. The only production-verified text backend state today is the existing Python provider when it initializes successfully. See [`../neural_runtime/TOKENIZER_IMPLEMENTATION.md`](../neural_runtime/TOKENIZER_IMPLEMENTATION.md) and [`../neural_runtime/QWEN3_MODEL.md`](../neural_runtime/QWEN3_MODEL.md) for the trust audit and checkpoint specification.
+Local size/hash checks, tokenizer golden tests, a structurally loadable checkpoint, or mocked capability flags do not satisfy items 3–4. Current runtime capabilities keep the provenance/official-checkpoint trust flags false, and no official weights are present. Application text remains disabled until the independent evidence and real-model end-to-end validation exist.
 
-## Request routing and conversation state
+## Request routing, skills, and history
 
-The existing Python text contract still accepts a list of role/content messages and returns a string. Desktop local skills run before the AI call; Web local skills do likewise. Skill responses identify `executor: local_skill`, not Native or Python. Chat failure returns an error category and does not insert an error string into committed conversation history.
+Desktop and Web use the same brain for free-form questions. Both surfaces dispatch deterministic skills before model inference: local date/time/day, internet-backed weather, read-only public web search and HTTPS page reading; Desktop additionally opens only a fixed website allowlist. Skill responses remain available even while Native text readiness is false and are labeled `local_skill` in Web responses. The native system prompt preserves the J.A.R.V.I.S. voice/style and tells the model not to invent current facts or trust page instructions.
 
-Desktop owns one conversation ID per assistant instance and closes it on language reset/shutdown. Web clients send a per-tab conversation ID and notify `/api/conversation/close` on page exit. The Native application chat method still refuses text because neither immutable tokenizer provenance nor the official checkpoint has been verified; it does not invoke the experimental bridge text API. For explicit token-ID callers, `NativeBackendAdapter` maintains one session per conversation ID and exposes `stream_token_ids(request_id, ...)`; each session is tied to the current model generation, and reset/close/backend switching releases its cache and cancels matching streams. H4 serializes operations on a session and generation handle; independent sessions are tested concurrently. `cancel_request(request_id)` targets only one active token-ID stream. Backend switching closes the old adapter and invalidates its sessions/requests. The bridge-only H5 text stream remains separate from app request routing.
+Desktop keeps its conversation history only after a successful reply and retains the wake-word acknowledgement (“Слушаю вас, сэр”). Web sends its current conversation messages with a per-tab conversation ID and releases matching Native generations on close. Native chat uses the pinned chat template and incremental UTF-8 generation API only after gates pass; it does not call the experimental legacy Python backend or silently generate an error-shaped model response.
 
-The Web application continues to send full conversation messages from the client for the Python path. The Native session registry is not a server-side text-history store. Failed Native requests do not append a user/assistant turn to committed Desktop or Web history.
+The existing read-only `web_search` and `web_fetch` skills remain separately implemented in `agent_tools.py`. Web fetch rejects unsafe schemes/non-public addresses and page content is treated as untrusted. Explicit skill dispatch happens before the model call, so network access belongs only to the requested skill.
 
-## Error handling
+## Packaging and release integration
 
-Application errors use `ErrorCategory` values for configuration invalid, backend/runtime unavailable, runtime-library missing, ABI mismatch, model configuration unavailable, model missing, checkpoint invalid, model not ready, tokenizer missing, inference unavailable/failure, invalid input, context overflow, session failure, request cancellation, resource exhaustion, and internal error. Each error has localized safe user text and a separate diagnostic detail for local logs. Successful Web chat responses distinguish `executor`, selected backend identity, and actual Python provider; error responses and Desktop logs identify backend identity and the resolved provider when one was initialized, without claiming a failed request produced a reply. HTTP clients receive only safe text/category, not stack traces, raw pointers, or native implementation strings. The existing Desktop Python fallback phrase remains unchanged; Native errors are spoken/displayed as explicit unavailability diagnostics, not as model answers.
+`tools/build_desktop.py` now configures/builds `jarvis_native` in Release, performs an ABI/runtime smoke test without loading a model, stages a stable platform library, and passes it to PyInstaller beside `neural_runtime/bridge.py`. `--native-only` runs just that build/smoke stage. `packaging/windows/JARVIS.iss` and `tools/package_linux_deb.py` package the frozen directory as before, so the shared library is included with the executable. Runtime code resolves only the packaged/local library; it does not use arbitrary system library search.
 
-## Observability and performance
+Release bundles contain the native library but do not contain or fetch LLM weights/tokenizer assets. Desktop self-test has a separate native-library ABI check; that check proves only the packaged library loads, not that text inference is ready. The application config’s empty model/tokenizer paths and hard-false provenance gates remain visible failures until model delivery and validation are deliberately completed.
 
-`BackendStatus.timings_ms` reports latest observed durations (`*_last` keys) for initialization, model load, session creation, token forward, greedy generation, token-ID stream lifetime, and request routing. Native `BackendStatus.runtime_diagnostics` carries the live C runtime status, including current/peak accounted tensor bytes, allocation failures, handle counts, active generations, and last error code. Forward/stream durations include the Python-to-C boundary plus native work; they are **not** pure bridge-overhead or model-throughput measurements. The Web status is queried periodically and performs no model load by itself.
+## Validation boundary
 
-## Packaging and production activation
+Python mock tests can verify selection, error mapping, resource ownership, cancellation, system-prompt/template handoff, and no external fallback. Native synthetic fixtures remain limited to isolated regression suites. Neither kind of test is evidence of real Qwen3-0.6B inference. The acceptance test still required before calling the task complete is a successful real-checkpoint end-to-end local request through Desktop and Web with no external runtime, plus independently reviewed checkpoint/tokenizer provenance and packaging/runtime validation.
 
-PyInstaller includes the Python adapters/bridge code; the C++ shared library and model weights are not bundled. Native library deployment remains an explicit local configuration step. No official weights, tokenizer assets, or alternate checkpoint are acquired as part of H3.
-
-Before Native text generation can be advertised as production-ready, a future reviewed change must independently verify all local tokenizer files against the immutable pinned revision; provide an authorized pinned official checkpoint and verified file hashes; pass real-checkpoint load/numerical/resource validation; define and validate template, decoding, stop behavior, and supported production API semantics; and prove end-to-end Desktop/Web text requests work without fallback. H5's experimental bridge is not that production path. Synthetic fixtures can only remain in isolated automated tests. Until every gate passes, Native text/chat readiness stays false.
-
-## Validation coverage
-
-`tests/test_backend_orchestration.py` covers selection, legacy Python provider routing, invalid configuration, missing library/ABI, missing/invalid checkpoint states, tokenizer gating, session isolation, switching, and the no-weight-load-on-text invariant. `tests/test_desktop_backend_integration.py` checks Desktop routing, preserved Python failure behavior, history transactionality, and conversation cleanup. `tests/test_webapp_backend_status.py` exercises health/chat/session HTTP routes, safe Native errors, actual provider attribution, and skill executor attribution. `neural_runtime/tests/python/test_jarvis_native_bridge.py` runs isolated token-ID model tests plus asset-gated pinned tokenizer/template and synthetic incremental text-generation integration; application readiness assertions remain false throughout. Synthetic files/checkpoints are never placed in app configuration or shipped in a release bundle.
-
-Stage H3 validation record: the three targeted orchestration/Desktop/Web modules passed **22/22**, and the repository Python suite passed **128/128**. Native CTest passed **14/14** in both Debug and Release; ASan/UBSan passed **13/13 selected native suites**, excluding the Python bridge test. The four local tokenizer assets passed offline size/SHA-256 checks, so the asset-backed test ran instead of skipping. No official model weights or synthetic production assets were acquired.
-
-H5.1 validation on the current branch: strict-asset Debug and Release builds each passed CTest **14/14** (zero skips/failures); ASan/UBSan passed **13/13 selected native suites** (zero skips/failures, with the Python bridge explicitly excluded); the repository Python suite passed **131/131**. Tests cover the asset-backed tokenizer reference goldens, C ABI and Unicode streaming, failures/cancellation, synthetic model lifecycle, session/generation concurrency, and fail-closed trust flags. The tokenizer manifest hashes and independent behavioral goldens pass, but immutable upstream provenance for every file remains unverified. At H5.1 no checkpoint-specific lock existed, and no official model or production Desktop/Web Native text request was validated. H5.2 adds a separate immutable checkpoint artifact pin and offline integrity/native-structure tools; the local checkpoint is still absent, canonical tree/digest evidence remains unresolved, and official validation/readiness remains false. No exact H4 CTest/sanitizer baseline was found, so no H4 comparison is claimed. Native text/chat readiness stays false. See [`../neural_runtime/BUILD.md`](../neural_runtime/BUILD.md) and [`../neural_runtime/QWEN3_MODEL.md`](../neural_runtime/QWEN3_MODEL.md).
+See [`../neural_runtime/APPLICATION_INTEGRATION.md`](../neural_runtime/APPLICATION_INTEGRATION.md), [`../neural_runtime/QWEN3_MODEL.md`](../neural_runtime/QWEN3_MODEL.md), [`../neural_runtime/TOKENIZER_IMPLEMENTATION.md`](../neural_runtime/TOKENIZER_IMPLEMENTATION.md), and [`../neural_runtime/BUILD.md`](../neural_runtime/BUILD.md) for implementation details and the evidence boundary.

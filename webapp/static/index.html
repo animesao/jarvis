@@ -2,254 +2,146 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>J.A.R.V.I.S. — локальный ассистент</title>
-<style>
-  :root{
-    --bg:#030710; --panel:rgba(6,18,32,.72); --cyan:#22d3ee; --cyan-dim:#0e7490;
-    --text:#cfeef7; --dim:#5b7f8d; --user:#0b2233;
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  html,body{height:100%}
-  body{
-    background:
-      radial-gradient(1200px 700px at 70% -10%, rgba(34,211,238,.10), transparent 60%),
-      radial-gradient(900px 600px at -10% 110%, rgba(14,116,144,.14), transparent 60%),
-      var(--color,#030710);
-    color:var(--text);
-    font-family:"Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-    display:flex; flex-direction:column;
-    background-color:var(--bg);
-    overflow:hidden;
-  }
-  body::before{
-    content:"";position:fixed;inset:0;pointer-events:none;opacity:.35;
-    background-image:linear-gradient(rgba(34,211,238,.05) 1px,transparent 1px),
-                     linear-gradient(90deg,rgba(34,211,238,.05) 1px,transparent 1px);
-    background-size:44px 44px;
-    mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 90%);
-  }
-  header{
-    display:flex;align-items:center;gap:14px;padding:16px 22px;
-    border-bottom:1px solid rgba(34,211,238,.25);
-    background:linear-gradient(180deg,rgba(6,20,34,.9),rgba(6,20,34,.4));
-    backdrop-filter:blur(6px);z-index:5;
-  }
-  .reactor{width:34px;height:34px;flex:none;filter:drop-shadow(0 0 8px var(--cyan))}
-  .reactor circle.core{animation:pulse 2.4s ease-in-out infinite}
-  @keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
-  h1{
-    font-size:17px;letter-spacing:.42em;font-weight:600;color:#e8fbff;
-    text-shadow:0 0 14px rgba(34,211,238,.55);
-  }
-  .sub{font-size:11px;letter-spacing:.18em;color:var(--dim);margin-top:2px}
-  .spacer{flex:1}
-  .status{
-    font-size:11px;letter-spacing:.12em;padding:6px 12px;border-radius:999px;
-    border:1px solid rgba(34,211,238,.4);color:var(--cyan);white-space:nowrap;
-    font-family:ui-monospace,Consolas,monospace;
-  }
-  .status.err{border-color:#f87171;color:#f87171}
-  .status.load{border-color:#fbbf24;color:#fbbf24}
-  .lang{display:flex;border:1px solid rgba(34,211,238,.35);border-radius:999px;overflow:hidden}
-  .lang button{
-    background:transparent;border:0;color:var(--dim);font:600 11px/1 inherit;
-    letter-spacing:.14em;padding:8px 13px;cursor:pointer;
-  }
-  .lang button.on{background:rgba(34,211,238,.18);color:var(--cyan)}
-  main{
-    flex:1;overflow-y:auto;padding:26px 18px 10px;
-    scroll-behavior:smooth;
-  }
-  .wrap{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
-  .msg{display:flex;flex-direction:column;max-width:78%;animation:in .25s ease}
-  @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-  .msg .who{font-size:10px;letter-spacing:.22em;color:var(--dim);margin:0 0 5px 4px;text-transform:uppercase}
-  .msg .bubble{
-    padding:12px 16px;border-radius:14px;font-size:15px;line-height:1.55;
-    white-space:pre-wrap;word-break:break-word;
-  }
-  .msg.bot{align-self:flex-start}
-  .msg.bot .bubble{
-    background:var(--panel);border:1px solid rgba(34,211,238,.3);
-    box-shadow:0 0 22px rgba(34,211,238,.07), inset 0 0 18px rgba(34,211,238,.04);
-    border-top-left-radius:4px;color:#dff8ff;
-  }
-  .msg.bot .who{color:var(--cyan)}
-  .msg.user{align-self:flex-end;align-items:flex-end}
-  .msg.user .bubble{background:var(--user);border:1px solid rgba(148,197,219,.22);border-top-right-radius:4px}
-  .typing .bubble{display:flex;gap:6px;align-items:center;padding:15px 18px}
-  .dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);animation:bounce 1.2s infinite}
-  .dot:nth-child(2){animation-delay:.18s}.dot:nth-child(3){animation-delay:.36s}
-  @keyframes bounce{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-5px);opacity:1}}
-  footer{padding:14px 18px 20px;border-top:1px solid rgba(34,211,238,.18);background:rgba(4,12,22,.85)}
-  .inputrow{max-width:860px;margin:0 auto;display:flex;gap:10px}
-  input{
-    flex:1;background:rgba(3,12,22,.9);border:1px solid rgba(34,211,238,.35);
-    border-radius:12px;padding:14px 16px;color:var(--text);font-size:15px;outline:none;
-    transition:.18s;
-  }
-  input::placeholder{color:#3f6373}
-  input:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(34,211,238,.15)}
-  button.send{
-    background:linear-gradient(135deg,#0e7490,#22d3ee);border:0;border-radius:12px;
-    color:#02222b;font-weight:700;font-size:14px;letter-spacing:.06em;
-    padding:0 22px;cursor:pointer;transition:.18s;
-  }
-  button.send:hover{filter:brightness(1.12)}
-  button.send:disabled{opacity:.45;cursor:wait}
-  .hint{max-width:860px;margin:8px auto 0;font-size:11px;color:#3f6373;letter-spacing:.05em}
-  main::-webkit-scrollbar{width:9px}
-  main::-webkit-scrollbar-thumb{background:rgba(34,211,238,.25);border-radius:9px}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050b14">
+<title>J.A.R.V.I.S. — персональный ассистент</title>
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
-  <svg class="reactor" viewBox="0 0 40 40" aria-hidden="true">
-    <circle cx="20" cy="20" r="17" fill="none" stroke="#22d3ee" stroke-width="2" opacity=".8"/>
-    <circle cx="20" cy="20" r="12" fill="none" stroke="#0e7490" stroke-width="1.5" stroke-dasharray="4 3"/>
-    <circle class="core" cx="20" cy="20" r="6" fill="#22d3ee"/>
-  </svg>
-  <div>
-    <h1>J.A.R.V.I.S.</h1>
-    <div class="sub">ЛОКАЛЬНЫЙ АССИСТЕНТ · RU/EN</div>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand" aria-label="J.A.R.V.I.S. — персональный ассистент">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="7.7" stroke="currentColor" stroke-width="1.1"/>
+          <circle cx="12" cy="12" r="4.1" stroke="currentColor" stroke-width=".8" stroke-dasharray="2 1.8"/>
+          <circle cx="12" cy="12" r="1.8" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <div class="brand-name">J.A.R.V.I.S.</div>
+        <div class="brand-caption" data-i18n="brandCaption">ПЕРСОНАЛЬНЫЙ ИИ-АССИСТЕНТ</div>
+      </div>
+    </div>
+    <div class="topbar-tag"><span class="tiny-light"></span><span data-i18n="localChannel">ЛОКАЛЬНЫЙ КАНАЛ</span></div>
+    <div class="topbar-controls">
+      <div class="status-pill loading" id="status" role="status" aria-live="polite" title="">
+        <span class="status-light" aria-hidden="true"></span>
+        <span class="status-text" id="status-text" data-i18n="statusLoading">ПОДКЛЮЧЕНИЕ…</span>
+      </div>
+      <div class="language-switch" role="group" aria-label="Language">
+        <button id="btn-ru" type="button" class="on" aria-pressed="true">RU</button>
+        <button id="btn-en" type="button" aria-pressed="false">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="dashboard">
+    <aside class="sidebar" aria-label="System status and assistant skills">
+      <div class="section-label" data-i18n="systemLabel">СИСТЕМА</div>
+      <section class="system-card" aria-label="Backend status">
+        <div class="system-card-head">
+          <div class="mini-reactor" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.2"/>
+              <circle cx="12" cy="12" r="4.7" stroke="currentColor" stroke-width=".8" stroke-dasharray="2 2"/>
+              <circle cx="12" cy="12" r="2" fill="currentColor"/>
+            </svg>
+          </div>
+          <div>
+            <div class="system-card-title" data-i18n="systemStateLabel">СОСТОЯНИЕ СИСТЕМЫ</div>
+            <div class="system-state" id="system-state" data-i18n="checking">Проверяю подключение…</div>
+          </div>
+        </div>
+        <div class="system-metrics">
+          <div class="metric"><span data-i18n="backendLabel">Бэкенд</span><strong id="backend-name">—</strong></div>
+          <div class="metric"><span data-i18n="modelLabel">Модель</span><strong id="model-name">—</strong></div>
+        </div>
+        <p class="system-detail" id="system-detail" data-i18n="healthWaiting">Получаю статус выбранной системы.</p>
+      </section>
+
+      <div class="section-label" data-i18n="skillsLabel">БЫСТРЫЕ НАВЫКИ</div>
+      <nav class="skill-list" aria-label="Assistant skills">
+        <button class="skill-button" type="button" data-skill="time" data-send="true">
+          <span class="skill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.2" stroke="currentColor" stroke-width="1.5"/><path d="M12 7v5l3.2 1.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="skill-copy"><strong data-i18n="skillTime">Текущее время</strong><small data-i18n="skillTimeHint">Локальный навык</small></span><span class="skill-arrow" aria-hidden="true">›</span>
+        </button>
+        <button class="skill-button" type="button" data-skill="date" data-send="true">
+          <span class="skill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5.5" width="16" height="15" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M8 3.5v4M16 3.5v4M4 9.5h16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M8 13h.01M12 13h.01M16 13h.01M8 16h.01M12 16h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+          <span class="skill-copy"><strong data-i18n="skillDate">Дата и день недели</strong><small data-i18n="skillDateHint">Локальный навык</small></span><span class="skill-arrow" aria-hidden="true">›</span>
+        </button>
+        <button class="skill-button" type="button" data-skill="weather" data-send="true">
+          <span class="skill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 18h10a4 4 0 0 0 .4-8 5.6 5.6 0 0 0-10.8 1.2A3.4 3.4 0 0 0 7 18Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m9 21 1-1.5M14 21l1-1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+          <span class="skill-copy"><strong data-i18n="skillWeather">Погода</strong><small data-i18n="skillWeatherHint">Запрос к интернету</small></span><span class="skill-arrow" aria-hidden="true">›</span>
+        </button>
+        <button class="skill-button" type="button" data-skill="search" data-send="false">
+          <span class="skill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="10.8" cy="10.8" r="6.2" stroke="currentColor" stroke-width="1.5"/><path d="m15.4 15.4 4.1 4.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+          <span class="skill-copy"><strong data-i18n="skillSearch">Поиск в сети</strong><small data-i18n="skillSearchHint">Введите запрос</small></span><span class="skill-arrow" aria-hidden="true">›</span>
+        </button>
+        <button class="skill-button" type="button" data-skill="read" data-send="false">
+          <span class="skill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 4.8A2.8 2.8 0 0 1 7.8 2H20v17H7.8A2.8 2.8 0 0 0 5 21V4.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5 5v16M9 7h7M9 10h7M9 13h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+          <span class="skill-copy"><strong data-i18n="skillRead">Прочитать страницу</strong><small data-i18n="skillReadHint">Вставьте HTTPS-ссылку</small></span><span class="skill-arrow" aria-hidden="true">›</span>
+        </button>
+      </nav>
+      <div class="network-note">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 19 6v5.2c0 4.3-2.8 7.6-7 9.8-4.2-2.2-7-5.5-7-9.8V6l7-3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 12h6M12 9v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <div><strong data-i18n="privacyTitle">Под вашим контролем</strong><span data-i18n="privacyNote">Чат использует выбранный бэкенд. Поиск, чтение страниц и погода обращаются к интернету.</span></div>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <div class="panel-heading">
+        <div class="heading-copy">
+          <div class="eyebrow"><span class="tiny-light" aria-hidden="true"></span><span data-i18n="eyebrow">ПЕРСОНАЛЬНЫЙ ИНТЕЛЛЕКТУАЛЬНЫЙ ИНТЕРФЕЙС</span></div>
+          <h2 data-i18n="greetingTitle">Слушаю вас, сэр.</h2>
+          <p data-i18n="greetingSub">Введите команду или выберите навык из панели.</p>
+        </div>
+        <div class="heading-right">
+          <div class="clock-card" aria-label="Local date and time">
+            <span class="clock-label" data-i18n="localTime">ЛОКАЛЬНОЕ ВРЕМЯ</span>
+            <time class="clock-time" id="clock">--:--</time>
+            <span class="clock-date" id="clock-date">—</span>
+          </div>
+          <div class="hero-orb" aria-hidden="true"><span class="orb-core"></span></div>
+        </div>
+      </div>
+
+      <section class="conversation-panel" aria-label="Conversation with J.A.R.V.I.S.">
+        <div class="conversation-toolbar">
+          <div class="channel-info">
+            <span class="channel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12h3l2-6 4 12 2-6h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="channel-copy"><span class="chat-channel" data-i18n="channelLabel">ТЕКСТОВЫЙ КАНАЛ · 01</span><span class="chat-title" id="conversation-title" data-i18n="conversationTitle">Диалог с J.A.R.V.I.S.</span></span>
+          </div>
+          <span class="session-tag"><span class="tiny-light" aria-hidden="true"></span><span data-i18n="sessionLocal">СЕАНС АКТИВЕН</span></span>
+        </div>
+
+        <div class="chat-log" id="chat" role="log" aria-live="polite" aria-relevant="additions text">
+          <div class="wrap" id="wrap">
+            <div class="msg bot" id="welcome-message">
+              <div class="who" data-i18n="assistant">J.A.R.V.I.S.</div>
+              <div class="bubble" data-i18n="welcome">Слушаю вас, сэр. Чем могу помочь?</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <form class="composer-form" id="chat-form">
+            <label class="input-wrap" for="inp">
+              <svg class="input-glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4.5H6.5a2 2 0 0 0-2 2V8M16 4.5h1.5a2 2 0 0 1 2 2V8M19.5 16v1.5a2 2 0 0 1-2 2H16M8 19.5H6.5a2 2 0 0 1-2-2V16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <input id="inp" type="text" placeholder="Обратитесь к Джарвису…" autocomplete="off" enterkeyhint="send" aria-label="Message J.A.R.V.I.S.">
+            </label>
+            <button class="send" id="send" type="submit">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m21 3-7.2 18-3.5-7.3L3 10.2 21 3Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m10.3 13.7 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span class="send-text" data-i18n="send">ОТПРАВИТЬ</span>
+            </button>
+          </form>
+        </div>
+        <div class="composer-meta"><span id="hint" data-i18n="composeHint">ENTER — отправить · Выберите быстрый навык или введите сообщение</span><span data-i18n="networkHint">ПОИСК И ПОГОДА ИСПОЛЬЗУЮТ ИНТЕРНЕТ</span></div>
+      </section>
+    </main>
   </div>
-  <div class="spacer"></div>
-  <div class="status load" id="status">ИНИЦИАЛИЗАЦИЯ…</div>
-  <div class="lang">
-    <button id="btn-ru" class="on">RU</button>
-    <button id="btn-en">EN</button>
-  </div>
-</header>
+</div>
 
-<main id="chat"><div class="wrap" id="wrap"></div></main>
-
-<footer>
-  <div class="inputrow">
-    <input id="inp" type="text" placeholder="Обратитесь к Джарвису…" autocomplete="off">
-    <button class="send" id="send">ОТПРАВИТЬ</button>
-  </div>
-  <div class="hint" id="hint">ENTER — отправить · поиск, чтение страниц и погода используют интернет</div>
-</footer>
-
-<script>
-const wrap = document.getElementById('wrap');
-const inp  = document.getElementById('inp');
-const send = document.getElementById('send');
-const chat = document.getElementById('chat');
-const statusEl = document.getElementById('status');
-let language = 'ru';
-let busy = false;
-const messages = [];
-const conversationId = window.crypto?.randomUUID?.() ||
-  ('web-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
-
-function addMsg(role, text){
-  const div = document.createElement('div');
-  div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
-  const who = document.createElement('div');
-  who.className = 'who';
-  who.textContent = role === 'user' ? 'Вы' : 'J.A.R.V.I.S.';
-  const b = document.createElement('div');
-  b.className = 'bubble';
-  b.textContent = text;
-  div.appendChild(who); div.appendChild(b);
-  wrap.appendChild(div);
-  chat.scrollTop = chat.scrollHeight;
-  return div;
-}
-
-function addTyping(){
-  const div = document.createElement('div');
-  div.className = 'msg bot typing';
-  div.innerHTML = '<div class="who">J.A.R.V.I.S.</div>' +
-    '<div class="bubble"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>';
-  wrap.appendChild(div);
-  chat.scrollTop = chat.scrollHeight;
-  return div;
-}
-
-async function ask(){
-  if (busy) return;
-  const text = inp.value.trim();
-  if (!text) return;
-  busy = true; send.disabled = true; inp.value = '';
-  const userMessage = {role:'user', content:text};
-  const requestMessages = messages.concat([userMessage]);
-  addMsg('user', text);
-  const typing = addTyping();
-  try{
-    const r = await fetch('/api/chat', {
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({messages:requestMessages, language, conversation_id:conversationId})
-    });
-    const data = await r.json();
-    if (!r.ok || typeof data.reply !== 'string'){
-      throw new Error(data.error || 'Запрос не выполнен');
-    }
-    messages.push(userMessage, {role:'assistant', content:data.reply});
-    typing.remove();
-    addMsg('assistant', data.reply);
-  }catch(e){
-    typing.remove();
-    addMsg('assistant', '⚠ ' + (e.message || 'Ошибка связи'));
-  }finally{
-    busy = false; send.disabled = false; inp.focus();
-  }
-}
-
-send.onclick = ask;
-inp.addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
-
-function setLang(l){
-  language = l;
-  document.getElementById('btn-ru').classList.toggle('on', l === 'ru');
-  document.getElementById('btn-en').classList.toggle('on', l === 'en');
-  inp.placeholder = l === 'ru' ? 'Обратитесь к Джарвису…' : 'Address J.A.R.V.I.S.…';
-  document.getElementById('hint').textContent = l === 'ru'
-    ? 'ENTER — отправить · поиск, чтение страниц и погода используют интернет'
-    : 'ENTER — send · web search, page reading, and weather use the internet';
-}
-document.getElementById('btn-ru').onclick = () => setLang('ru');
-document.getElementById('btn-en').onclick = () => setLang('en');
-
-async function health(){
-  try{
-    const r = await fetch('/api/health');
-    const d = await r.json();
-    const backend = (d.backend_identity || d.backend || 'PYTHON').toUpperCase();
-    const state = d.backend_status?.state || d.status;
-    if (d.status === 'ready'){
-      statusEl.textContent = backend + ' · ' + (d.model || 'MODEL') + ' · READY';
-      statusEl.className = 'status';
-      statusEl.title = '';
-    } else if (d.status === 'loading'){
-      statusEl.textContent = backend + ' · INITIALIZING…';
-      statusEl.className = 'status load';
-      statusEl.title = d.error || '';
-    } else {
-      statusEl.textContent = backend + ' · ' + String(state || 'NOT READY').toUpperCase();
-      statusEl.className = 'status err';
-      statusEl.title = d.error || '';
-    }
-  }catch(e){
-    statusEl.textContent = 'SERVER · OFFLINE';
-    statusEl.className = 'status err';
-  }
-}
-health(); setInterval(health, 4000);
-
-window.addEventListener('pagehide', () => {
-  const payload = new Blob([JSON.stringify({conversation_id:conversationId})],
-    {type:'application/json'});
-  if (navigator.sendBeacon) navigator.sendBeacon('/api/conversation/close', payload);
-});
-
-addMsg('assistant', language === 'ru'
-  ? 'Слушаю вас, сэр. Чем могу помочь?'
-  : 'I am listening, sir. How can I help?');
-inp.focus();
-</script>
+<script src="/static/app.js" defer></script>
 </body>
 </html>
