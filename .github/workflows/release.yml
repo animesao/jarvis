@@ -150,6 +150,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-release.txt
 
+      - name: Require voice asset distribution approval on Linux
+        if: runner.os == 'Linux'
+        run: .venv/bin/python -c "from setup_assets import require_distribution_approval; require_distribution_approval()"
+
+      - name: Require voice asset distribution approval on Windows
+        if: runner.os == 'Windows'
+        run: python -c "from setup_assets import require_distribution_approval; require_distribution_approval()"
+
       - name: Download and verify locked offline voice assets on Linux
         if: runner.os == 'Linux'
         run: |

@@ -143,15 +143,22 @@ Piper model/config/MODEL_CARD triplets are validated together and installed as
 a verified directory set. The packaged diagnostic and both installer smoke
 tests require each voice's card.
 
-The checked-in lock is currently `bootstrap-blocked`: source hosts are outside
-this execution environment's outbound allowlist, no actual asset bytes have
-been acquired, and all eight size/hash pins remain null. `--verify` is offline
-and fails closed on that lock. Release packaging therefore cannot proceed until
-the upstream research and digest bootstrap documented in
-[`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md) is completed. Regular CI tests use
-small synthetic fixtures and do not fetch models. These fixtures validate the
-code paths only; they are not evidence of official asset identity, licensing,
-or successful release packaging.
+The successful metadata-only [provenance run](https://github.com/animesao/jarvis/actions/runs/50049165539)
+reported candidate hashes and one immutable Piper revision, but its artifact
+payload has not been independently downloaded and validated in this workspace.
+The checked-in lock therefore remains `bootstrap-blocked` with null pins; neither
+`setup_assets.py` nor release packaging can proceed from those reported values.
+`assets/` and `.asset-cache/` are ignored, and `--verify` is offline. Separate
+redistribution reviews are also pending for both Piper voices and the Vosk
+model bundle; the exact Piper training-chain review is incomplete and the Vosk
+archives contain no recognized license/notice files. The Release installers
+workflow requires an active lock plus the combined approval gate before fetching
+model payloads; the desktop build repeats the gate. See
+[`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md) for the report digest, candidate
+metadata, review gaps, and remaining release blockers. Regular CI uses small
+synthetic fixtures and does not fetch models. Those fixtures validate code
+paths only; they are not evidence of official asset identity, licensing, or
+successful installer packaging.
 
 Do not infer or report an upstream asset hash from an installer hash. Each
 workflow run separately records and verifies the SHA-256 of the installer it

@@ -198,7 +198,7 @@ def _check_assets() -> None:
             )
 
     voice_dir = ASSETS / "piper-voices"
-    for name in ("ru_RU-irina-medium", "en_US-lessac-medium"):
+    for name in ("ru_RU-denis-medium", "en_US-joe-medium"):
         for suffix in (".onnx", ".onnx.json", ".MODEL_CARD"):
             if not (voice_dir / f"{name}{suffix}").is_file():
                 raise FileNotFoundError(

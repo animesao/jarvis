@@ -165,12 +165,13 @@ class FakeResponse:
 
 
 class AssetManifestTests(unittest.TestCase):
-    def test_checked_in_lock_is_strictly_versioned_and_explicitly_inactive(self) -> None:
+    def test_checked_in_lock_stays_blocked_until_provenance_and_reviews_are_complete(self) -> None:
         manifest = setup_assets.load_manifest()
 
-        self.assertEqual(manifest["schema_version"], 2)
+        self.assertEqual(manifest["schema_version"], 3)
         self.assertEqual(manifest["state"], "bootstrap-blocked")
-        self.assertIn("allowlist", manifest["blocker"])
+        self.assertIn("independently validated", manifest["blocker"])
+        self.assertIn("Piper voice redistribution", manifest["blocker"])
         self.assertEqual(
             {entry["id"] for entry in manifest["assets"]},
             set(setup_assets.EXPECTED_ASSET_IDS),
@@ -181,6 +182,19 @@ class AssetManifestTests(unittest.TestCase):
             if entry["kind"] == "piper_file":
                 self.assertIsNone(entry["repo_commit"])
                 self.assertIsNone(entry["source_url"])
+
+        for voice in setup_assets.PIPER_VOICES:
+            policy = manifest["redistribution_policy"][voice]
+            self.assertEqual(policy["status"], "requires_maintainer_review")
+            self.assertFalse(policy["distribution_approved"])
+            self.assertIsNone(policy["review_record"])
+        vosk_policy = manifest["vosk_distribution_policy"]
+        self.assertEqual(vosk_policy["status"], "requires_maintainer_review")
+        self.assertFalse(vosk_policy["distribution_approved"])
+        self.assertIsNone(vosk_policy["review_record"])
+        self.assertIn("https://alphacephei.com/vosk/models", vosk_policy["evidence_urls"])
+        with self.assertRaisesRegex(setup_assets.AssetLockNotReadyError, "independently validated"):
+            setup_assets.require_distribution_approval(manifest)
 
     def test_active_fixture_requires_vosk_bootstrap_evidence_and_exact_piper_revision(self) -> None:
         manifest = _active_manifest()
@@ -226,7 +240,7 @@ class AssetManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(setup_assets.AssetManifestError, "upstream content SHA-256 metadata"):
             setup_assets.validate_manifest_data(bad_upstream)
 
-    def test_redistribution_approval_is_a_separate_per_voice_release_gate(self) -> None:
+    def test_distribution_approval_is_a_separate_voice_asset_release_gate(self) -> None:
         manifest = _active_manifest()
         # Technically active pins do not imply permission to redistribute.
         self.assertEqual(manifest["state"], "active")
@@ -244,17 +258,36 @@ class AssetManifestTests(unittest.TestCase):
                 ],
                 "decision_note": f"Explicit test-only approval record for {voice}.",
             }
+        vosk_policy = approved["vosk_distribution_policy"]
+        vosk_policy["status"] = "permissive"
+        vosk_policy["distribution_approved"] = True
+        vosk_policy["review_record"] = {
+            "reviewed_on_utc": "2026-01-01",
+            "evidence_urls": [
+                "https://alphacephei.com/vosk/models"
+            ],
+            "decision_note": "Explicit test-only Vosk notice approval record.",
+        }
         validated = setup_assets.validate_manifest_data(approved)
         setup_assets.require_distribution_approval(validated)
 
+        vosk_pending = copy.deepcopy(approved)
+        vosk_pending["vosk_distribution_policy"]["status"] = "requires_maintainer_review"
+        vosk_pending["vosk_distribution_policy"]["distribution_approved"] = False
+        vosk_pending["vosk_distribution_policy"]["review_record"] = None
+        with self.assertRaisesRegex(setup_assets.AssetDistributionNotApprovedError, "Vosk models"):
+            setup_assets.require_distribution_approval(
+                setup_assets.validate_manifest_data(vosk_pending)
+            )
+
         pending = copy.deepcopy(approved)
-        pending["redistribution_policy"]["en_US-lessac-medium"]["distribution_approved"] = False
-        pending["redistribution_policy"]["en_US-lessac-medium"]["review_record"] = None
+        pending["redistribution_policy"]["en_US-joe-medium"]["distribution_approved"] = False
+        pending["redistribution_policy"]["en_US-joe-medium"]["review_record"] = None
         with self.assertRaises(setup_assets.AssetDistributionNotApprovedError):
             setup_assets.require_distribution_approval(setup_assets.validate_manifest_data(pending))
 
         unsafe = copy.deepcopy(approved)
-        unsafe["redistribution_policy"]["ru_RU-irina-medium"]["status"] = "conditional"
+        unsafe["redistribution_policy"]["ru_RU-denis-medium"]["status"] = "conditional"
         with self.assertRaisesRegex(setup_assets.AssetManifestError, "permissive status"):
             setup_assets.validate_manifest_data(unsafe)
 
@@ -541,11 +574,11 @@ class PiperSetTests(unittest.TestCase):
     def test_valid_two_voice_model_config_and_card_sets(self) -> None:
         setup_assets.validate_manifest_data(self.manifest)
         setup_assets.validate_piper_set(self.voice_dir, self.entries)
-        self.assertTrue((self.voice_dir / "ru_RU-irina-medium.MODEL_CARD").is_file())
-        self.assertTrue((self.voice_dir / "en_US-lessac-medium.MODEL_CARD").is_file())
+        self.assertTrue((self.voice_dir / "ru_RU-denis-medium.MODEL_CARD").is_file())
+        self.assertTrue((self.voice_dir / "en_US-joe-medium.MODEL_CARD").is_file())
 
     def test_missing_card_invalid_metadata_and_unexpected_files_are_rejected(self) -> None:
-        ru_card = self.voice_dir / "ru_RU-irina-medium.MODEL_CARD"
+        ru_card = self.voice_dir / "ru_RU-denis-medium.MODEL_CARD"
         ru_card.unlink()
         with self.assertRaisesRegex(setup_assets.AssetVerificationError, "exactly the six"):
             setup_assets.validate_piper_set(self.voice_dir, self.entries)
@@ -616,7 +649,8 @@ class AssetCliAndOfflineVerificationTests(unittest.TestCase):
         ):
             result = setup_assets.main(["--verify"])
         self.assertEqual(result, 2)
-        self.assertIn("outside this execution environment", stderr.getvalue())
+        self.assertIn("independently validated", stderr.getvalue())
+        self.assertIn("Piper voice redistribution reviews", stderr.getvalue())
 
     def test_verify_cli_checks_fixture_assets_offline_without_downloading(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

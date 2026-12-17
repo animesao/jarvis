@@ -34,8 +34,8 @@ _REQUIRED_CHECK_IDS = (
 )
 _VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 _PIPER_VOICES = {
-    "ru": "ru_RU-irina-medium",
-    "en": "en_US-lessac-medium",
+    "ru": "ru_RU-denis-medium",
+    "en": "en_US-joe-medium",
 }
 
 

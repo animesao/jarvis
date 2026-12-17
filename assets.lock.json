@@ -1,9 +1,9 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "state": "bootstrap-blocked",
-  "blocker": "The canonical Vosk and Piper asset hosts are outside this execution environment's outbound-host allowlist. No model/archive bytes were acquired, no hashes or sizes were measured, and the Piper repository revision and exact model cards could not be inspected. All pins intentionally remain unset.",
+  "blocker": "Keep asset downloads and release packaging blocked until the successful provenance artifact is independently validated, the Piper voice redistribution reviews are complete, and the Vosk notice obligations are reviewed.",
   "redistribution_policy": {
-    "ru_RU-irina-medium": {
+    "ru_RU-denis-medium": {
       "status": "requires_maintainer_review",
       "distribution_approved": false,
       "evidence_urls": [
@@ -12,7 +12,7 @@
       ],
       "review_record": null
     },
-    "en_US-lessac-medium": {
+    "en_US-joe-medium": {
       "status": "requires_maintainer_review",
       "distribution_approved": false,
       "evidence_urls": [
@@ -27,7 +27,9 @@
       "id": "vosk_ru_archive",
       "kind": "vosk_archive",
       "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
-      "allowed_hosts": ["alphacephei.com"],
+      "allowed_hosts": [
+        "alphacephei.com"
+      ],
       "filename": "vosk-model-small-ru-0.22.zip",
       "sha256": null,
       "size_bytes": null,
@@ -44,7 +46,9 @@
       "id": "vosk_en_archive",
       "kind": "vosk_archive",
       "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
-      "allowed_hosts": ["alphacephei.com"],
+      "allowed_hosts": [
+        "alphacephei.com"
+      ],
       "filename": "vosk-model-small-en-us-0.15.zip",
       "sha256": null,
       "size_bytes": null,
@@ -62,12 +66,12 @@
       "kind": "piper_file",
       "repository": "https://huggingface.co/rhasspy/piper-voices",
       "repo_commit": null,
-      "repo_path": "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
+      "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
       "source_url": null,
       "allowed_hosts": [],
-      "filename": "ru_RU-irina-medium.onnx",
-      "install_filename": "ru_RU-irina-medium.onnx",
-      "voice": "ru_RU-irina-medium",
+      "filename": "ru_RU-denis-medium.onnx",
+      "install_filename": "ru_RU-denis-medium.onnx",
+      "voice": "ru_RU-denis-medium",
       "role": "model",
       "sha256": null,
       "size_bytes": null,
@@ -86,12 +90,12 @@
       "kind": "piper_file",
       "repository": "https://huggingface.co/rhasspy/piper-voices",
       "repo_commit": null,
-      "repo_path": "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json",
+      "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
       "source_url": null,
       "allowed_hosts": [],
-      "filename": "ru_RU-irina-medium.onnx.json",
-      "install_filename": "ru_RU-irina-medium.onnx.json",
-      "voice": "ru_RU-irina-medium",
+      "filename": "ru_RU-denis-medium.onnx.json",
+      "install_filename": "ru_RU-denis-medium.onnx.json",
+      "voice": "ru_RU-denis-medium",
       "role": "config",
       "sha256": null,
       "size_bytes": null,
@@ -110,12 +114,12 @@
       "kind": "piper_file",
       "repository": "https://huggingface.co/rhasspy/piper-voices",
       "repo_commit": null,
-      "repo_path": "ru/ru_RU/irina/medium/MODEL_CARD",
+      "repo_path": "ru/ru_RU/denis/medium/MODEL_CARD",
       "source_url": null,
       "allowed_hosts": [],
       "filename": "MODEL_CARD",
-      "install_filename": "ru_RU-irina-medium.MODEL_CARD",
-      "voice": "ru_RU-irina-medium",
+      "install_filename": "ru_RU-denis-medium.MODEL_CARD",
+      "voice": "ru_RU-denis-medium",
       "role": "card",
       "sha256": null,
       "size_bytes": null,
@@ -134,12 +138,12 @@
       "kind": "piper_file",
       "repository": "https://huggingface.co/rhasspy/piper-voices",
       "repo_commit": null,
-      "repo_path": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+      "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx",
       "source_url": null,
       "allowed_hosts": [],
-      "filename": "en_US-lessac-medium.onnx",
-      "install_filename": "en_US-lessac-medium.onnx",
-      "voice": "en_US-lessac-medium",
+      "filename": "en_US-joe-medium.onnx",
+      "install_filename": "en_US-joe-medium.onnx",
+      "voice": "en_US-joe-medium",
       "role": "model",
       "sha256": null,
       "size_bytes": null,
@@ -158,12 +162,12 @@
       "kind": "piper_file",
       "repository": "https://huggingface.co/rhasspy/piper-voices",
       "repo_commit": null,
-      "repo_path": "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+      "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx.json",
       "source_url": null,
       "allowed_hosts": [],
-      "filename": "en_US-lessac-medium.onnx.json",
-      "install_filename": "en_US-lessac-medium.onnx.json",
-      "voice": "en_US-lessac-medium",
+      "filename": "en_US-joe-medium.onnx.json",
+      "install_filename": "en_US-joe-medium.onnx.json",
+      "voice": "en_US-joe-medium",
       "role": "config",
       "sha256": null,
       "size_bytes": null,
@@ -182,12 +186,12 @@
       "kind": "piper_file",
       "repository": "https://huggingface.co/rhasspy/piper-voices",
       "repo_commit": null,
-      "repo_path": "en/en_US/lessac/medium/MODEL_CARD",
+      "repo_path": "en/en_US/joe/medium/MODEL_CARD",
       "source_url": null,
       "allowed_hosts": [],
       "filename": "MODEL_CARD",
-      "install_filename": "en_US-lessac-medium.MODEL_CARD",
-      "voice": "en_US-lessac-medium",
+      "install_filename": "en_US-joe-medium.MODEL_CARD",
+      "voice": "en_US-joe-medium",
       "role": "card",
       "sha256": null,
       "size_bytes": null,
@@ -201,5 +205,15 @@
       "upstream_git_blob_id": null,
       "upstream_metadata_source": null
     }
-  ]
+  ],
+  "vosk_distribution_policy": {
+    "status": "requires_maintainer_review",
+    "distribution_approved": false,
+    "evidence_urls": [
+      "https://alphacephei.com/vosk/models",
+      "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
+      "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+    ],
+    "review_record": null
+  }
 }

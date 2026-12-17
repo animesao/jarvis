@@ -163,13 +163,24 @@ def _write_fixture_output(directory: Path) -> tuple[Path, dict]:
         payload = piper_files[spec["asset_id"]]
         metadata = revision["files"][spec["asset_id"]]
         final_host = "cdn-lfs.huggingface.co" if spec["role"] == "model" else "huggingface.co"
+        redirect_chain = (
+            ({
+                "status": 302,
+                "from_scheme": "https",
+                "from_host": "huggingface.co",
+                "to_scheme": "https",
+                "to_host": final_host,
+            },)
+            if final_host != "huggingface.co"
+            else ()
+        )
         result = bootstrap.DownloadResult(
             size_bytes=len(payload),
             sha256=hashlib.sha256(payload).hexdigest(),
             final_scheme="https",
             final_host=final_host,
             publisher_sha256=None,
-            redirect_chain=(),
+            redirect_chain=redirect_chain,
         )
         records.append(bootstrap._build_piper_asset_record(spec, path, revision, api_sources, result))
 
@@ -256,6 +267,28 @@ class PiperMetadataTests(unittest.TestCase):
         self.assertTrue(parsed["files"]["piper_ru_model"]["lfs_sha256"])
         self.assertEqual(parsed["files"]["piper_ru_model"]["reported_size_bytes"], len(_piper_payload(bootstrap.PIPER_SPECS[0])))
         self.assertEqual(parsed["files"]["piper_ru_config"]["storage_kind"], "git-blob")
+
+    def test_card_parser_extracts_bulleted_dataset_license_and_finetuned_lineage(self) -> None:
+        card = (
+            "# Voice\n\n"
+            "## Dataset\n"
+            "* URL: https://github.com/OHF-Voice/voice-datasets\n"
+            "* License: CC0\n\n"
+            "## Training\n"
+            "Finetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), "
+            "with MRD and SDP.\n"
+        ).encode("utf-8")
+
+        facts = bootstrap.inspect_piper_card(card, "en_US-joe-medium")
+
+        self.assertIn("License: CC0", facts["dataset_section"])
+        self.assertEqual(facts["direct_dataset_license"], "CC0")
+        self.assertIn("Finetuned from the rdh base model", facts["training_lineage"])
+        self.assertIn("the rdh base model", facts["base_model"])
+        # A mention in the voice card's training line is not a substitute for
+        # the exact base-model card or its independent review.
+        self.assertIsNone(facts["base_model_dataset_license"])
+        self.assertIsNone(facts["required_attribution"])
 
     def test_revision_parser_rejects_mutable_or_mismatched_revisions_and_missing_paths(self) -> None:
         payload, _files = _piper_api_payload()
@@ -501,10 +534,28 @@ class ReportVerificationTests(unittest.TestCase):
         self.assertEqual(report["piper_revision"]["commit_sha"], _COMMIT)
         self.assertFalse(report["licensing_review"]["release_distribution_approved"])
         self.assertTrue(all(not voice["distribution_approved"] for voice in report["licensing_review"]["voices"]))
+        guidance = report["licensing_review"]["known_upstream_guidance"]
+        self.assertEqual(
+            [item["voice"] for item in guidance],
+            ["ru_RU-denis-medium", "en_US-joe-medium"],
+        )
+        self.assertTrue(all(item["reference"] == bootstrap.PIPER_COMMERCIAL_USE_URL for item in guidance))
+        piper_model = next(item for item in report["assets"] if item["asset_id"] == "piper_ru_model")
+        self.assertEqual(
+            piper_model["upstream_metadata"]["download_redirect_chain"][0]["to_host"],
+            "cdn-lfs.huggingface.co",
+        )
         self.assertEqual((bootstrap.PROJECT_ROOT / "assets").exists(), before_assets)
 
+    def test_report_rejects_untrusted_or_incoherent_piper_redirect_chains(self) -> None:
+        report = bootstrap._read_report(self.output / bootstrap.REPORT_FILENAME)
+        piper_model = next(item for item in report["assets"] if item["asset_id"] == "piper_ru_model")
+        piper_model["upstream_metadata"]["download_redirect_chain"][0]["to_host"] = "evil.example"
+        with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "not a coherent official HTTPS hop"):
+            bootstrap._validate_report_shape(report)
+
     def test_report_rejects_modified_files_report_hashes_and_missing_files(self) -> None:
-        piper_model = self.output / "ru_RU-irina-medium.onnx"
+        piper_model = self.output / "ru_RU-denis-medium.onnx"
         original = piper_model.read_bytes()
         piper_model.write_bytes(original + b"tamper")
         with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "actual file bytes"):
@@ -539,11 +590,11 @@ class ReportVerificationTests(unittest.TestCase):
 
     def test_piper_invalid_json_and_invalid_card_encoding_are_rejected(self) -> None:
         with self.assertRaises(bootstrap.BootstrapIntegrityError):
-            bootstrap.inspect_piper_config(b'{"audio":', "ru_RU-irina-medium")
+            bootstrap.inspect_piper_config(b'{"audio":', "ru_RU-denis-medium")
         with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "not UTF-8"):
-            bootstrap.inspect_piper_card(b"## Dataset\n\xff\n## Training\n", "ru_RU-irina-medium")
+            bootstrap.inspect_piper_card(b"## Dataset\n\xff\n## Training\n", "ru_RU-denis-medium")
         with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "Training section"):
-            bootstrap.inspect_piper_card(b"## Dataset\ntext\n", "ru_RU-irina-medium")
+            bootstrap.inspect_piper_card(b"## Dataset\ntext\n", "ru_RU-denis-medium")
 
     def test_verify_existing_rejects_output_inside_repository_and_does_not_create_assets(self) -> None:
         before = (bootstrap.PROJECT_ROOT / "assets").exists()
@@ -624,8 +675,24 @@ class DownloadWorkflowTests(unittest.TestCase):
                 bootstrap.PIPER_MAX_BYTES.get(next((s["role"] for s in bootstrap.PIPER_SPECS if s["filename"] == destination.name), "model"), bootstrap.MAX_DOWNLOAD_BYTES),
             ),
         )
-        host = "alphacephei.com" if "alphacephei.com" in url else "cdn-lfs.huggingface.co"
-        return bootstrap.DownloadResult(size, digest, "https", host, None, ())
+        if "alphacephei.com" in url:
+            host = "alphacephei.com"
+            redirect_chain = ()
+        else:
+            piper_spec = next(item for item in bootstrap.PIPER_SPECS if item["filename"] == destination.name)
+            host = "cdn-lfs.huggingface.co" if piper_spec["role"] == "model" else "huggingface.co"
+            redirect_chain = (
+                ({
+                    "status": 302,
+                    "from_scheme": "https",
+                    "from_host": "huggingface.co",
+                    "to_scheme": "https",
+                    "to_host": host,
+                },)
+                if host != "huggingface.co"
+                else ()
+            )
+        return bootstrap.DownloadResult(size, digest, "https", host, None, redirect_chain)
 
     def test_full_workflow_publishes_only_after_all_eight_assets_and_report_verify(self) -> None:
         before_assets = (bootstrap.PROJECT_ROOT / "assets").exists()

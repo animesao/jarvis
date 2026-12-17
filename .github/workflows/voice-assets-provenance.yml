@@ -1,0 +1,224 @@
+name: Voice asset provenance capture
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/voice-assets-provenance.yml"
+      - "tools/bootstrap_voice_assets.py"
+      - "tests/test_bootstrap_voice_assets.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-assets-provenance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    name: Acquire and verify official source evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source without persisting credentials
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Run offline bootstrap-helper tests
+        shell: bash
+        run: python -m unittest discover -s tests -p 'test_bootstrap_voice_assets.py' -v
+
+      - name: Acquire and independently verify official voice assets
+        shell: bash
+        env:
+          HF_TOKEN: ""
+          HUGGINGFACE_HUB_TOKEN: ""
+          HUGGING_FACE_HUB_TOKEN: ""
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+          GIT_TERMINAL_PROMPT: "0"
+          BOOTSTRAP_OUTPUT: ${{ runner.temp }}/voice-assets-bootstrap
+          BOOTSTRAP_LOG: ${{ runner.temp }}/voice-assets-bootstrap.log
+        run: |
+          set -o pipefail
+          python tools/bootstrap_voice_assets.py --download --output "$BOOTSTRAP_OUTPUT" 2>&1 | tee "$BOOTSTRAP_LOG"
+
+      - name: Summarize verified identities and exact Piper card findings
+        if: always()
+        shell: bash
+        env:
+          BOOTSTRAP_REPORT: ${{ runner.temp }}/voice-assets-bootstrap/bootstrap-report.json
+          BOOTSTRAP_LOG: ${{ runner.temp }}/voice-assets-bootstrap.log
+        run: |
+          python3 - <<'PY'
+          import html
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          report_path = Path(os.environ["BOOTSTRAP_REPORT"])
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          if not report_path.is_file():
+              log_path = Path(os.environ["BOOTSTRAP_LOG"])
+              safe_error = "Official asset acquisition did not produce a verified report."
+              if log_path.is_file():
+                  lines_in_log = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                  for line in reversed(lines_in_log):
+                      if line.startswith("Voice asset bootstrap failed: "):
+                          safe_error = line[:1000]
+                          break
+              escaped_error = (safe_error.replace("%", "%25").replace("\r", "%0D")
+                               .replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C"))
+              summary_path.write_text(
+                  "## Voice asset provenance capture\n\n" + html.escape(safe_error, quote=True) + "\n",
+                  encoding="utf-8",
+              )
+              print(f"::error title=Voice asset provenance::{escaped_error}")
+              raise SystemExit(0)
+
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          assets = report["assets"]
+          cards = {
+              item["asset_id"]: item["structure_validation"]
+              for item in assets
+              if item["asset_id"].endswith("_card")
+          }
+
+          def plain(value, limit=1200):
+              if not isinstance(value, str):
+                  return "not present in the exact card"
+              return re.sub(r"\s+", " ", "".join(ch for ch in value if ch.isprintable())).strip()[:limit]
+
+          def markdown(value):
+              return html.escape(plain(value), quote=True).replace("|", "&#124;")
+
+          def audit_paths(values):
+              return ",".join(
+                  plain(item.get("path") if isinstance(item, dict) else item)
+                  for item in values
+              )
+
+          def command_escape(value):
+              return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          lines = [
+              "## Voice asset provenance capture",
+              "",
+              f"- Piper repository commit: `{report['piper_revision']['commit_sha']}`",
+              "- The eight source files were downloaded and verified on this runner.",
+              "- No model/archive payloads are uploaded; only the text provenance report is retained.",
+              "- Redistribution approval remains **false**; this job does not approve licensing.",
+              "",
+              "| Asset | Bytes | SHA-256 | Digest basis |",
+              "| --- | ---: | --- | --- |",
+          ]
+          for item in assets:
+              asset_id = item["asset_id"]
+              size = item["size_bytes"]
+              digest = item["sha256"]
+              basis = item["digest_provenance"]
+              lines.append(f"| `{asset_id}` | {size} | `{digest}` | `{basis}` |")
+              note = f"{asset_id}: size_bytes={size}; sha256={digest}; basis={basis}"
+              if asset_id.startswith("piper_"):
+                  metadata = item["upstream_metadata"]
+                  note += (
+                      f"; piper_commit={report['piper_revision']['commit_sha']}"
+                      f"; final_host={item['final_source_host']}"
+                      f"; storage={metadata.get('storage_kind')}"
+                      f"; upstream_size_bytes={metadata.get('reported_size_bytes')}"
+                      f"; lfs_oid={metadata.get('lfs_oid')}"
+                      f"; lfs_sha256={metadata.get('lfs_sha256')}"
+                      f"; xet_hash={metadata.get('xet_hash')}"
+                      f"; git_blob_id={metadata.get('git_blob_id')}"
+                      f"; redirect_chain={','.join(redirect['from_host'] + '->' + redirect['to_host'] for redirect in metadata.get('download_redirect_chain', [])) or 'none'}"
+                  )
+              elif asset_id.startswith("vosk_"):
+                  structure = item["structure_validation"]
+                  metadata = item["upstream_metadata"]
+                  note += (
+                      f"; model_root={structure.get('expected_model_root')}"
+                      f"; member_count={structure.get('member_count')}"
+                      f"; required_model_files={audit_paths(structure.get('required_model_files', []))}"
+                      f"; license_notice_files={audit_paths(structure.get('license_notice_attribution_files', []))}"
+                      f"; documentation_files={audit_paths(structure.get('documentation_files', []))}"
+                      f"; publisher_digest_observation={metadata.get('publisher_digest_observation')}"
+                  )
+              if asset_id in {"piper_ru_card", "piper_en_card"}:
+                  card = item["structure_validation"]
+                  note += "; exact_card=" + "; ".join(
+                      f"{key}={plain(card.get(source_key))}"
+                      for key, source_key in (
+                          ("dataset", "dataset_section"),
+                          ("direct_license", "direct_dataset_license"),
+                          ("training", "training_lineage"),
+                          ("base_model", "base_model"),
+                          ("base_license", "base_model_dataset_license"),
+                          ("attribution", "required_attribution"),
+                      )
+                  )
+              print(f"::notice file=docs/ASSET_PROVENANCE.md,line=1,title=Verified asset identity::{command_escape(note)}")
+
+          pairs = report["vosk_download_pairs"]
+          for pair in pairs:
+              first, second = pair["transfers"]
+              note = (
+                  f"{pair['asset_id']}: two independent canonical downloads match; "
+                  f"bytes={first['size_bytes']}; sha256={first['sha256']}"
+              )
+              print(f"::notice file=docs/ASSET_PROVENANCE.md,line=1,title=Vosk transfer comparison::{command_escape(note)}")
+
+          for voice, card_id in (
+              ("ru_RU-denis-medium", "piper_ru_card"),
+              ("en_US-joe-medium", "piper_en_card"),
+          ):
+              card = cards[card_id]
+              fields = {
+                  "dataset": plain(card.get("dataset_section")),
+                  "direct_dataset_license": plain(card.get("direct_dataset_license")),
+                  "training_lineage": plain(card.get("training_lineage")),
+                  "base_model": plain(card.get("base_model")),
+                  "base_model_dataset_license": plain(card.get("base_model_dataset_license")),
+                  "required_attribution": plain(card.get("required_attribution")),
+              }
+              lines.extend(["", f"### `{voice}` exact-revision MODEL_CARD", ""])
+              lines.extend(f"- **{key}:** {markdown(value)}" for key, value in fields.items())
+              note = "; ".join(f"{key}={value}" for key, value in fields.items())
+              print(f"::notice file=docs/ASSET_PROVENANCE.md,line=1,title={command_escape(voice + ' card findings')}::{command_escape(note)}")
+
+          summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload metadata-only bootstrap report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: voice-assets-bootstrap-report
+          path: ${{ runner.temp }}/voice-assets-bootstrap/bootstrap-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove downloaded voice payloads from the runner
+        if: always()
+        shell: bash
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP_DIR"]).resolve()
+          target = root / "voice-assets-bootstrap"
+          if target.parent == root and target.name == "voice-assets-bootstrap":
+              shutil.rmtree(target, ignore_errors=True)
+          PY
