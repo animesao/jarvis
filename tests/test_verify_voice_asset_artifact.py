@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import tempfile
+import zlib
 import unittest
 import zipfile
 import sys
@@ -72,6 +74,17 @@ class VoiceAssetArtifactVerifierTests(unittest.TestCase):
             verifier._report_from_archive(self._archive(report_bytes=malformed))
         with self.assertRaisesRegex(verifier.ArtifactVerificationError, "valid ZIP"):
             verifier._report_from_archive(b"not a zip archive")
+
+    def test_compressed_annotation_payload_round_trips_through_strict_validator(self) -> None:
+        encoded = base64.b64encode(zlib.compress(self.report_bytes, level=9)).decode("ascii")
+        self.assertEqual(verifier.decode_report_evidence_payload(encoded), self.report_bytes)
+
+    def test_malformed_or_oversized_annotation_payload_is_rejected(self) -> None:
+        with self.assertRaisesRegex(verifier.ArtifactVerificationError, "malformed"):
+            verifier.decode_report_evidence_payload("not-base64!")
+        oversized = base64.b64encode(zlib.compress(b"x" * (verifier.MAX_REPORT_BYTES + 1))).decode("ascii")
+        with self.assertRaisesRegex(verifier.ArtifactVerificationError, "size bound"):
+            verifier.decode_report_evidence_payload(oversized)
 
     def test_symlink_report_entry_is_rejected(self) -> None:
         from io import BytesIO

@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -42,7 +43,7 @@ MAX_REPORT_BYTES = bootstrap.MAX_REPORT_BYTES
 # GitHub truncates check-run annotation messages at 4 KiB; leave room for its
 # UTF-8/command metadata handling when transporting the base64 evidence payload.
 MAX_ANNOTATION_CHUNK_CHARS = 3_000
-MAX_ANNOTATION_CHUNKS = 40
+MAX_ANNOTATION_CHUNKS = 8
 ARTIFACT_ID_RE = re.compile(r"[1-9][0-9]{0,19}\Z")
 RUN_ID_RE = ARTIFACT_ID_RE
 _SHA256_RE = re.compile(r"sha256:([0-9a-f]{64})\Z")
@@ -216,6 +217,38 @@ def _report_from_archive(archive_bytes: bytes) -> tuple[dict[str, Any], bytes, s
     return report, report_bytes, archive_digest
 
 
+def decode_report_evidence_payload(encoded: str) -> bytes:
+    """Safely decode the compressed base64 payload emitted as check annotations."""
+    if not isinstance(encoded, str) or len(encoded) > MAX_ANNOTATION_CHUNKS * MAX_ANNOTATION_CHUNK_CHARS:
+        raise ArtifactVerificationError("encoded report evidence exceeds its size bound")
+    try:
+        compressed = base64.b64decode(encoded, validate=True)
+        inflater = zlib.decompressobj()
+        report_bytes = inflater.decompress(compressed, MAX_REPORT_BYTES + 1)
+        if len(report_bytes) > MAX_REPORT_BYTES or inflater.unconsumed_tail:
+            raise ArtifactVerificationError("decoded report exceeds its size bound")
+        report_bytes += inflater.flush(MAX_REPORT_BYTES + 1 - len(report_bytes))
+    except (ValueError, zlib.error) as error:
+        raise ArtifactVerificationError("encoded report evidence is malformed") from error
+    if (
+        len(report_bytes) > MAX_REPORT_BYTES
+        or not inflater.eof
+        or inflater.unused_data
+        or inflater.unconsumed_tail
+    ):
+        raise ArtifactVerificationError("encoded report evidence is truncated or has trailing data")
+    try:
+        report = bootstrap._strict_json(report_bytes, "bootstrap report")
+        if not isinstance(report, dict):
+            raise ArtifactVerificationError("bootstrap report root must be an object")
+        bootstrap._validate_report_shape(report)
+    except bootstrap.BootstrapError as error:
+        raise ArtifactVerificationError(f"bootstrap report validation failed: {error}") from error
+    if bootstrap._canonical_report_bytes(report) != report_bytes:
+        raise ArtifactVerificationError("bootstrap report evidence is not canonical")
+    return report_bytes
+
+
 def _parse_utc(value: Any, label: str) -> datetime:
     if not isinstance(value, str):
         raise ArtifactVerificationError(f"{label} is missing")
@@ -345,7 +378,8 @@ def verify_artifact(
             "tool_version": report["tool_version"],
             "acquired_at_utc": report["acquired_at_utc"],
             "sha256": hashlib.sha256(report_bytes).hexdigest(),
-            "base64": base64.b64encode(report_bytes).decode("ascii"),
+            "encoding": "zlib+base64",
+            "zlib_base64": base64.b64encode(zlib.compress(report_bytes, level=9)).decode("ascii"),
         },
         "assets": assets,
         "piper_repository_commit": report["piper_revision"]["commit_sha"],
@@ -399,16 +433,16 @@ def main(argv: list[str] | None = None) -> int:
         output.write_text(json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
         if args.summary is not None:
             _write_summary(result, args.summary)
-        encoded = result["report"]["base64"]
+        encoded = result["report"]["zlib_base64"]
         chunks = [
             encoded[index:index + MAX_ANNOTATION_CHUNK_CHARS]
             for index in range(0, len(encoded), MAX_ANNOTATION_CHUNK_CHARS)
         ]
         if not chunks or len(chunks) > MAX_ANNOTATION_CHUNKS:
-            raise ArtifactVerificationError("validated report is too large for bounded check-run evidence annotations")
+            raise ArtifactVerificationError("compressed report is too large for bounded check-run evidence annotations")
         # Base64 uses no workflow-command delimiters; no raw report text is emitted as a command.
         for index, chunk in enumerate(chunks, 1):
-            title = f"Validated voice provenance report {index}/{len(chunks)}"
+            title = f"Validated voice report zlib+base64 {index}/{len(chunks)}"
             print(
                 f"::notice file=docs/ASSET_PROVENANCE.md,line={index},title={title}::{chunk}"
             )
