@@ -128,6 +128,15 @@ if(JARVIS_BUILD_TESTS)
     target_link_libraries(jarvis_c_api_smoke PRIVATE Jarvis::Native)
     add_test(NAME jarvis_c_api_smoke COMMAND jarvis_c_api_smoke)
 
+    add_executable(jarvis_stop_sequence_filter_tests
+        tests/unit/stop_sequence_filter_tests.cpp)
+    target_include_directories(jarvis_stop_sequence_filter_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_features(jarvis_stop_sequence_filter_tests PRIVATE cxx_std_20)
+    set_target_properties(jarvis_stop_sequence_filter_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME jarvis_stop_sequence_filter_tests
+        COMMAND jarvis_stop_sequence_filter_tests)
+
     add_executable(jarvis_c_api_model_tests tests/unit/c_api_model_tests.cpp)
     target_link_libraries(jarvis_c_api_model_tests PRIVATE Jarvis::Native Threads::Threads)
     target_compile_definitions(jarvis_c_api_model_tests PRIVATE

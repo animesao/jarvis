@@ -144,6 +144,46 @@ class JarvisBrain:
                 "application",
                 "max_new_tokens must be an integer from 1 to 32768",
             )
+        stop_sequences = config.get("native_stop_sequences", [])
+        if not isinstance(stop_sequences, list) or len(stop_sequences) > 16:
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_stop_sequences must be a list with at most 16 entries",
+            )
+        total_stop_bytes = 0
+        for sequence in stop_sequences:
+            if (
+                not isinstance(sequence, str)
+                or not sequence
+                or "\x00" in sequence
+            ):
+                raise BackendError(
+                    ErrorCategory.CONFIGURATION_INVALID,
+                    "application",
+                    "native_stop_sequences must contain nonempty strings without NUL characters",
+                )
+            try:
+                encoded_stop = sequence.encode("utf-8", errors="strict")
+            except UnicodeEncodeError as error:
+                raise BackendError(
+                    ErrorCategory.CONFIGURATION_INVALID,
+                    "application",
+                    "native_stop_sequences must contain valid Unicode strings",
+                ) from error
+            if len(encoded_stop) > 1024:
+                raise BackendError(
+                    ErrorCategory.CONFIGURATION_INVALID,
+                    "application",
+                    "each native stop sequence must be at most 1024 UTF-8 bytes",
+                )
+            total_stop_bytes += len(encoded_stop)
+        if total_stop_bytes > 16 * 1024:
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native stop sequences exceed the 16 KiB total limit",
+            )
         return "native"
 
     def _build_adapter(self, identity: str):

@@ -657,6 +657,66 @@ void test_text_and_tokenizer_c_api() {
         jarvis_text_generation_destroy(generation);
     }
 
+    const std::string repeated_stop = "!!";
+    const jarvis_utf8_span repeated_stop_span{
+        repeated_stop.data(), repeated_stop.size()};
+    const jarvis_text_generation_options stop_options{
+        static_cast<std::uint32_t>(sizeof(jarvis_text_generation_options)),
+        JARVIS_INFERENCE_API_VERSION, &repeated_stop_span, 1U};
+    generation = nullptr;
+    CHECK(jarvis_text_generation_create_with_options(
+              model, tokenizer, prompt.data(), prompt.size(), 100U, &stop_options,
+              &generation) == JARVIS_STATUS_OK);
+    if (generation != nullptr) {
+        std::array<char, 8> stopped_chunk{};
+        size_t chunk_required = 0U;
+        std::uint32_t has_chunk = 1U;
+        CHECK(jarvis_text_generation_next(generation, stopped_chunk.data(),
+                                          stopped_chunk.size(), &chunk_required,
+                                          &has_chunk) == JARVIS_STATUS_OK);
+        CHECK(has_chunk == 0U);
+        const jarvis_text_generation_status stopped_status =
+            get_text_generation_status(generation);
+        CHECK(stopped_status.state == JARVIS_TEXT_GENERATION_COMPLETED);
+        CHECK(stopped_status.stop_reason == JARVIS_TEXT_STOP_SEQUENCE);
+        CHECK(stopped_status.cancellation_requested == 0U);
+        CHECK(stopped_status.generated_token_count == 2U);
+        const std::string stopped_runtime_status = read_runtime_status(runtime);
+        CHECK(stopped_runtime_status.find(R"("active_generations":0)") !=
+              std::string::npos);
+        CHECK(stopped_runtime_status.find(R"("active_text_generations":0)") !=
+              std::string::npos);
+        jarvis_text_generation_destroy(generation);
+    }
+
+    const std::string invalid_stop("\xc0\xaf", 2U);
+    const jarvis_utf8_span invalid_stop_span{invalid_stop.data(), invalid_stop.size()};
+    const jarvis_text_generation_options invalid_stop_options{
+        static_cast<std::uint32_t>(sizeof(jarvis_text_generation_options)),
+        JARVIS_INFERENCE_API_VERSION, &invalid_stop_span, 1U};
+    generation = nullptr;
+    CHECK(jarvis_text_generation_create_with_options(
+              model, tokenizer, prompt.data(), prompt.size(), 1U, &invalid_stop_options,
+              &generation) == JARVIS_STATUS_INVALID_UTF8);
+    CHECK(generation == nullptr);
+
+    const jarvis_utf8_span empty_stop_span{"", 0U};
+    const jarvis_text_generation_options empty_stop_options{
+        static_cast<std::uint32_t>(sizeof(jarvis_text_generation_options)),
+        JARVIS_INFERENCE_API_VERSION, &empty_stop_span, 1U};
+    CHECK(jarvis_text_generation_create_with_options(
+              model, tokenizer, prompt.data(), prompt.size(), 1U, &empty_stop_options,
+              &generation) == JARVIS_STATUS_INVALID_ARGUMENT);
+    CHECK(generation == nullptr);
+
+    const jarvis_text_generation_options excessive_stop_options{
+        static_cast<std::uint32_t>(sizeof(jarvis_text_generation_options)),
+        JARVIS_INFERENCE_API_VERSION, &repeated_stop_span, 17U};
+    CHECK(jarvis_text_generation_create_with_options(
+              model, tokenizer, prompt.data(), prompt.size(), 1U, &excessive_stop_options,
+              &generation) == JARVIS_STATUS_INVALID_ARGUMENT);
+    CHECK(generation == nullptr);
+
     const std::string too_many_digits = "123456789";
     generation = nullptr;
     CHECK(jarvis_text_generation_create(model, tokenizer, too_many_digits.data(),

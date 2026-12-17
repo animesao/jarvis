@@ -44,6 +44,9 @@ _STATUS_UNKNOWN_TOKEN = 17
 _STATUS_TEMPLATE_UNSUPPORTED = 18
 _UINT32_MAX = (1 << 32) - 1
 _UINT64_MAX = (1 << 64) - 1
+_MAX_NATIVE_STOP_SEQUENCES = 16
+_MAX_NATIVE_STOP_SEQUENCE_BYTES = 1024
+_MAX_NATIVE_TOTAL_STOP_SEQUENCE_BYTES = 16 * 1024
 
 
 class NativeError(RuntimeError):
@@ -253,6 +256,19 @@ class _ChatTemplateOptions(ctypes.Structure):
     ]
 
 
+class _Utf8Span(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_char_p), ("bytes", ctypes.c_size_t)]
+
+
+class _TextGenerationOptions(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("api_version", ctypes.c_uint32),
+        ("stop_sequences", ctypes.POINTER(_Utf8Span)),
+        ("stop_sequence_count", ctypes.c_size_t),
+    ]
+
+
 class _TextGenerationStatus(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_uint32),
@@ -291,6 +307,7 @@ _TEXT_STOP_REASONS = {
     3: "context_exhausted",
     4: "cancelled",
     5: "error",
+    6: "stop_sequence",
 }
 
 
@@ -572,6 +589,24 @@ def _load_library(library_path: os.PathLike[str] | str | None) -> ctypes.CDLL:
         tokenizer_api and text_generation_api
     )
 
+    text_generation_options_api = True
+    try:
+        library.jarvis_text_generation_create_with_options.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.POINTER(_TextGenerationOptions),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        library.jarvis_text_generation_create_with_options.restype = ctypes.c_int
+    except AttributeError:
+        text_generation_options_api = False
+    library._jarvis_text_generation_options_api_available = (
+        tokenizer_api and text_generation_api and text_generation_options_api
+    )
+
     library.jarvis_session_create.argtypes = [
         ctypes.c_void_p,
         ctypes.POINTER(_SessionOptions),
@@ -776,6 +811,16 @@ class ExperimentalNativeRuntime:
     def text_generation_api_available(self) -> bool:
         return bool(
             getattr(self._library, "_jarvis_text_generation_api_available", False)
+        )
+
+    @property
+    def text_generation_options_api_available(self) -> bool:
+        return bool(
+            getattr(
+                self._library,
+                "_jarvis_text_generation_options_api_available",
+                False,
+            )
         )
 
     def clear_error(self) -> None:
@@ -1337,8 +1382,10 @@ class Qwen3Model:
         tokenizer: Qwen3Tokenizer,
         prompt: str,
         max_new_tokens: int,
+        *,
+        stop_sequences: Iterable[str] = (),
     ) -> Qwen3TextGeneration:
-        """Create a cancellable iterator yielding complete UTF-8 text chunks."""
+        """Create a cancellable UTF-8 stream with optional native stop strings."""
         if not self._runtime.text_generation_api_available:
             raise NativeInferenceError(
                 "loaded native library does not expose text-generation streaming",
@@ -1351,25 +1398,77 @@ class Qwen3Model:
                 "model and tokenizer must belong to the same native runtime",
                 _STATUS_INVALID_ARGUMENT,
             )
+        if isinstance(stop_sequences, str):
+            raise TypeError("stop_sequences must be an iterable of nonempty strings")
+        encoded_stops: list[bytes] = []
+        total_stop_bytes = 0
+        stop_sequence_count = 0
+        for sequence in stop_sequences:
+            stop_sequence_count += 1
+            if stop_sequence_count > _MAX_NATIVE_STOP_SEQUENCES:
+                raise ValueError("at most 16 native stop sequences are supported")
+            if not isinstance(sequence, str) or not sequence or "\x00" in sequence:
+                raise ValueError("stop sequences must be nonempty strings without NUL characters")
+            encoded = sequence.encode("utf-8", errors="strict")
+            if len(encoded) > _MAX_NATIVE_STOP_SEQUENCE_BYTES:
+                raise ValueError("a stop sequence exceeds the native 1024-byte limit")
+            total_stop_bytes += len(encoded)
+            if total_stop_bytes > _MAX_NATIVE_TOTAL_STOP_SEQUENCE_BYTES:
+                raise ValueError("stop sequences exceed the native total byte limit")
+            if encoded not in encoded_stops:
+                encoded_stops.append(encoded)
+        if len(encoded_stops) > _MAX_NATIVE_STOP_SEQUENCES:
+            raise ValueError("at most 16 native stop sequences are supported")
+        if encoded_stops and not self._runtime.text_generation_options_api_available:
+            raise NativeInferenceError(
+                "loaded native library does not expose text-generation stop sequences",
+                _STATUS_INFERENCE_FAILED,
+            )
+
         encoded_prompt = Qwen3Tokenizer._encode_text(prompt, "prompt")
         maximum = _checked_nonnegative_int(
             max_new_tokens, "max_new_tokens", ctypes.c_size_t(-1).value
         )
+        stop_array = None
+        stop_options = None
+        if encoded_stops:
+            stop_array = (_Utf8Span * len(encoded_stops))(
+                *(_Utf8Span(value, len(value)) for value in encoded_stops)
+            )
+            stop_options = _TextGenerationOptions(
+                ctypes.sizeof(_TextGenerationOptions),
+                INFERENCE_API_VERSION,
+                ctypes.cast(stop_array, ctypes.POINTER(_Utf8Span)),
+                len(encoded_stops),
+            )
         with self._lock:
             model_handle = self._ensure_open()
             with tokenizer._lock:
                 tokenizer_handle = tokenizer._ensure_open()
                 native_generation = ctypes.c_void_p()
-                status = int(
-                    self._library.jarvis_text_generation_create(
-                        model_handle,
-                        tokenizer_handle,
-                        encoded_prompt,
-                        len(encoded_prompt),
-                        maximum,
-                        ctypes.byref(native_generation),
+                if stop_options is not None:
+                    status = int(
+                        self._library.jarvis_text_generation_create_with_options(
+                            model_handle,
+                            tokenizer_handle,
+                            encoded_prompt,
+                            len(encoded_prompt),
+                            maximum,
+                            ctypes.byref(stop_options),
+                            ctypes.byref(native_generation),
+                        )
                     )
-                )
+                else:
+                    status = int(
+                        self._library.jarvis_text_generation_create(
+                            model_handle,
+                            tokenizer_handle,
+                            encoded_prompt,
+                            len(encoded_prompt),
+                            maximum,
+                            ctypes.byref(native_generation),
+                        )
+                    )
                 self._runtime._raise_status(
                     status,
                     self._runtime._handle,
@@ -1396,6 +1495,7 @@ class Qwen3Model:
         *,
         add_generation_prompt: bool = True,
         enable_thinking: bool = True,
+        stop_sequences: Iterable[str] = (),
     ) -> Qwen3TextGeneration:
         """Render the pinned chat template, then stream generated UTF-8 chunks."""
         prompt = tokenizer.render_chat(
@@ -1403,7 +1503,9 @@ class Qwen3Model:
             add_generation_prompt=add_generation_prompt,
             enable_thinking=enable_thinking,
         )
-        return self.begin_text_generation(tokenizer, prompt, max_new_tokens)
+        return self.begin_text_generation(
+            tokenizer, prompt, max_new_tokens, stop_sequences=stop_sequences
+        )
 
     def generate_greedy(
         self,

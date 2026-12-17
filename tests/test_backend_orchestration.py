@@ -188,6 +188,28 @@ class BackendOrchestrationTests(unittest.TestCase):
             self.assertEqual(error.exception.category, ErrorCategory.CONFIGURATION_INVALID)
             self.assertIn("external inference backends", error.exception.diagnostic_message)
 
+    def test_native_stop_sequences_are_validated_and_bounded(self) -> None:
+        valid = JarvisBrain(
+            {"backend": "native", "native_stop_sequences": ["<|im_end|>", "готово"]},
+            native_runtime_factory=NativeFactory(),
+        )
+        valid.close()
+
+        invalid_values = (
+            "stop",
+            [""],
+            ["bad\x00stop"],
+            ["я" * 513],
+            [str(index) for index in range(17)],
+        )
+        for value in invalid_values:
+            with self.subTest(value=value), self.assertRaises(BackendError) as error:
+                JarvisBrain(
+                    {"backend": "native", "native_stop_sequences": value},
+                    native_runtime_factory=NativeFactory(),
+                )
+            self.assertEqual(error.exception.category, ErrorCategory.CONFIGURATION_INVALID)
+
     def test_python_backend_refuses_remote_ollama_endpoints(self) -> None:
         for endpoint in (
             "http://api.example.com:11434",
@@ -539,6 +561,7 @@ class BackendOrchestrationTests(unittest.TestCase):
                 "native_model_path": str(checkpoint),
                 "native_tokenizer_path": str(tokenizer_path),
                 "max_new_tokens": 32,
+                "native_stop_sequences": ["<|im_end|>"],
             }
             trusted_fake_capabilities = {
                 "tokenizer_integration": True,
@@ -576,6 +599,7 @@ class BackendOrchestrationTests(unittest.TestCase):
                     self.assertEqual(prompt_messages[-1]["content"], "hello")
                     self.assertEqual(maximum, 32)
                     self.assertFalse(options["enable_thinking"])
+                    self.assertEqual(options["stop_sequences"], ["<|im_end|>"])
                     self.assertTrue(model.last_text_generation.closed)
                     self.assertEqual(
                         brain.last_request,
