@@ -172,6 +172,13 @@ try {
         (Get-Content -LiteralPath (Join-Path $resourceRoot 'VERSION') -Raw).Trim() -ne $env:VERSION) {
         throw 'Installed packaged configuration or version is missing.'
     }
+    $licenseRoot = Join-Path $resourceRoot 'third_party_licenses'
+    foreach ($notice in @('PROJECT-LICENSE.txt', 'Vosk-COPYING', 'THIRD_PARTY_NOTICES.md', 'CORRESPONDING-SOURCE.md')) {
+        $noticePath = Join-Path $licenseRoot $notice
+        if (-not (Test-Path -LiteralPath $noticePath -PathType Leaf) -or (Get-Item -LiteralPath $noticePath).Length -eq 0) {
+            throw "Missing or empty installed notice: $noticePath"
+        }
+    }
     $assetRoot = Join-Path $resourceRoot 'assets'
     foreach ($language in @('ru', 'en')) {
         $voskRoot = Join-Path $assetRoot "vosk-$language"

@@ -196,6 +196,9 @@ if [[ ! -f "$resource_root/config.json" || ! -f "$resource_root/VERSION" ]]; the
 fi
 [[ -f "$resource_root/config.json" ]]
 [[ "$(tr -d '\r\n' < "$resource_root/VERSION")" == "$VERSION" ]]
+for notice in PROJECT-LICENSE.txt Vosk-COPYING THIRD_PARTY_NOTICES.md CORRESPONDING-SOURCE.md; do
+  [[ -s "$resource_root/third_party_licenses/$notice" ]]
+done
 asset_root="$resource_root/assets"
 for language in ru en; do
   vosk_root="$asset_root/vosk-$language"

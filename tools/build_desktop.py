@@ -18,6 +18,7 @@ ASSETS = ROOT / "assets"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from setup_assets import require_distribution_approval, verify_assets  # noqa: E402
+from tools.prepare_distribution_licenses import prepare_distribution_licenses  # noqa: E402
 
 PORTAUDIO_COMMIT = "147dd722548358763a8b649b3e4b41dfffbcfbb6"
 PORTAUDIO_SHA256 = "ba87724cbd6e2bb643fdcdafc50b6ba43881734fa5d106a730db75c5dd729a06"
@@ -253,8 +254,16 @@ def main() -> int:
     try:
         _check_assets()
         native_library = _build_native_runtime()
-        import PyInstaller.__main__
         windows_portaudio = _build_windows_portaudio() if sys.platform.startswith("win") else None
+        extra_license_files = (
+            [("PortAudio", windows_portaudio[1])] if windows_portaudio is not None else []
+        )
+        distribution_licenses = prepare_distribution_licenses(
+            ROOT / "build" / "distribution-licenses",
+            project_root=ROOT,
+            extra_license_files=extra_license_files,
+        )
+        import PyInstaller.__main__
     except (FileNotFoundError, ImportError, OSError, ValueError, RuntimeError,
             subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         print(error, file=sys.stderr)
@@ -274,6 +283,7 @@ def main() -> int:
         "--paths", str(ROOT),
         "--add-data", f"{ROOT / 'config.json'}{separator}.",
         "--add-data", f"{ROOT / 'VERSION'}{separator}.",
+        "--add-data", f"{distribution_licenses}{separator}third_party_licenses",
         "--add-data", f"{ASSETS}{separator}assets",
         "--add-data", f"{ROOT / 'neural_runtime' / 'qwen3_checkpoint_artifacts.json'}{separator}neural_runtime",
         "--add-binary", f"{native_library}{separator}neural_runtime",
@@ -286,10 +296,9 @@ def main() -> int:
         else "pystray._xorg",
     ]
     if windows_portaudio is not None:
-        portaudio_dll, portaudio_license = windows_portaudio
+        portaudio_dll, _ = windows_portaudio
         args.extend([
             "--add-binary", f"{portaudio_dll}{separator}.",
-            "--add-data", f"{portaudio_license}{separator}third_party_licenses",
         ])
     if sys.platform.startswith("linux"):
         args.extend(["--collect-all", "Xlib"])

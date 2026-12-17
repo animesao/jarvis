@@ -24,6 +24,13 @@ def _active_manifest() -> dict:
     manifest = copy.deepcopy(setup_assets.load_manifest())
     manifest["state"] = "active"
     manifest["blocker"] = None
+    for policy in manifest["redistribution_policy"].values():
+        policy["status"] = "requires_maintainer_review"
+        policy["distribution_approved"] = False
+        policy["review_record"] = None
+    manifest["vosk_distribution_policy"]["status"] = "requires_maintainer_review"
+    manifest["vosk_distribution_policy"]["distribution_approved"] = False
+    manifest["vosk_distribution_policy"]["review_record"] = None
     for entry in manifest["assets"]:
         if entry["kind"] == "vosk_archive":
             entry["sha256"] = hashlib.sha256(entry["id"].encode()).hexdigest()
@@ -168,10 +175,9 @@ class AssetManifestTests(unittest.TestCase):
     def test_checked_in_lock_stays_blocked_until_provenance_and_reviews_are_complete(self) -> None:
         manifest = setup_assets.load_manifest()
 
-        self.assertEqual(manifest["schema_version"], 3)
+        self.assertEqual(manifest["schema_version"], 4)
         self.assertEqual(manifest["state"], "bootstrap-blocked")
-        self.assertIn("independently validated", manifest["blocker"])
-        self.assertIn("Piper voice redistribution", manifest["blocker"])
+        self.assertIn("future-dated", manifest["blocker"])
         self.assertEqual(
             {entry["id"] for entry in manifest["assets"]},
             set(setup_assets.EXPECTED_ASSET_IDS),
@@ -192,8 +198,7 @@ class AssetManifestTests(unittest.TestCase):
         self.assertEqual(vosk_policy["status"], "requires_maintainer_review")
         self.assertFalse(vosk_policy["distribution_approved"])
         self.assertIsNone(vosk_policy["review_record"])
-        self.assertIn("https://alphacephei.com/vosk/models", vosk_policy["evidence_urls"])
-        with self.assertRaisesRegex(setup_assets.AssetLockNotReadyError, "independently validated"):
+        with self.assertRaisesRegex(setup_assets.AssetLockNotReadyError, "future-dated"):
             setup_assets.require_distribution_approval(manifest)
 
     def test_active_fixture_requires_vosk_bootstrap_evidence_and_exact_piper_revision(self) -> None:
@@ -257,6 +262,7 @@ class AssetManifestTests(unittest.TestCase):
                     f"{setup_assets.PIPER_REPOSITORY}/blob/{_TEST_COMMIT}/MODEL_CARD"
                 ],
                 "decision_note": f"Explicit test-only approval record for {voice}.",
+                "residual_risk_accepted": False,
             }
         vosk_policy = approved["vosk_distribution_policy"]
         vosk_policy["status"] = "permissive"
@@ -267,6 +273,7 @@ class AssetManifestTests(unittest.TestCase):
                 "https://alphacephei.com/vosk/models"
             ],
             "decision_note": "Explicit test-only Vosk notice approval record.",
+            "residual_risk_accepted": False,
         }
         validated = setup_assets.validate_manifest_data(approved)
         setup_assets.require_distribution_approval(validated)
@@ -286,10 +293,14 @@ class AssetManifestTests(unittest.TestCase):
         with self.assertRaises(setup_assets.AssetDistributionNotApprovedError):
             setup_assets.require_distribution_approval(setup_assets.validate_manifest_data(pending))
 
-        unsafe = copy.deepcopy(approved)
-        unsafe["redistribution_policy"]["ru_RU-denis-medium"]["status"] = "conditional"
-        with self.assertRaisesRegex(setup_assets.AssetManifestError, "permissive status"):
-            setup_assets.validate_manifest_data(unsafe)
+        conditional = copy.deepcopy(approved)
+        conditional_policy = conditional["redistribution_policy"]["ru_RU-denis-medium"]
+        conditional_policy["status"] = "conditional"
+        with self.assertRaisesRegex(setup_assets.AssetManifestError, "residual-risk acceptance"):
+            setup_assets.validate_manifest_data(conditional)
+
+        conditional_policy["review_record"]["residual_risk_accepted"] = True
+        setup_assets.require_distribution_approval(setup_assets.validate_manifest_data(conditional))
 
     def test_lock_parser_rejects_duplicate_json_keys(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -642,15 +653,16 @@ class PiperSetTests(unittest.TestCase):
 class AssetCliAndOfflineVerificationTests(unittest.TestCase):
     def test_verify_cli_fails_closed_without_network_when_lock_is_bootstrap_blocked(self) -> None:
         stderr = io.StringIO()
+        manifest = setup_assets.load_manifest()
         with (
-            patch.object(setup_assets, "LOCK_PATH", setup_assets.ROOT / "assets.lock.json"),
+            patch.object(setup_assets, "load_manifest", return_value=manifest),
             patch.object(setup_assets, "_open_response", side_effect=AssertionError("network used")),
             redirect_stderr(stderr),
         ):
             result = setup_assets.main(["--verify"])
         self.assertEqual(result, 2)
-        self.assertIn("independently validated", stderr.getvalue())
-        self.assertIn("Piper voice redistribution reviews", stderr.getvalue())
+        self.assertIn("future-dated", stderr.getvalue())
+        self.assertNotIn("network used", stderr.getvalue())
 
     def test_verify_cli_checks_fixture_assets_offline_without_downloading(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

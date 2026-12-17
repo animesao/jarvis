@@ -166,3 +166,27 @@ produced; that identifies those installer bytes for that run and does not prove
 which voice bytes were included or grant rights to redistribute them. Integrity
 pins establish byte identity, not legal permission. Review the exact voice
 cards and full training chain before publishing an installer.
+
+### License and source release gate
+
+The desktop freeze stages `third_party_licenses/` after the asset approval and
+integrity checks. Installer smoke tests check that the installed resource root
+contains nonempty project, Vosk, third-party and source notices. Windows also
+stages the PortAudio license under `third_party_licenses/vendor/portaudio/`.
+The `srt==3.5.3` fallback is the unchanged LICENSE from the PyPI sdist
+(SHA-256 `4884315043a4f0740fd1f878ed6caa376ac06d70e135f306a6dc44632eed0cc0`).
+
+For audit only, run `python -m tools.build_corresponding_source --version
+<version> --output-dir <audit-directory>` in the Linux release virtualenv.
+It archives the committed `HEAD` (not working-tree edits), pinned upstream
+sdists, and selected files from installed packages and writes a checksum.
+This is a **candidate**, not a verified complete Corresponding Source release.
+Before publication, reconcile both platform bundles against their actual
+wheel/native-library inventories, verify the sources and build/install scripts
+for bundled binaries (including Piper's native dependencies), and review LGPL
+replacement/relinking requirements. Only then wire the reviewed archive into
+release publication and verify the installer notice URL resolves to that exact
+archive. The current workflow does not publish this candidate. Keep the asset
+lock blocked until provenance and redistribution approvals are independently
+recorded; a checksum, a source notice, or an engine license is not approval
+for voice weights.

@@ -43,7 +43,7 @@ LOCK_PATH = ROOT / "assets.lock.json"
 ASSETS_PATH = ROOT / "assets"
 CACHE_PATH = ROOT / ".asset-cache"
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 REDISTRIBUTION_STATUSES = frozenset({
     "permissive", "conditional", "restricted", "unknown", "requires_maintainer_review",
 })
@@ -527,7 +527,7 @@ def _validate_distribution_policy(
             raise AssetManifestError(f"{subject} review record must be an object or null")
         _expect_keys(
             review,
-            {"reviewed_on_utc", "evidence_urls", "decision_note"},
+            {"reviewed_on_utc", "evidence_urls", "decision_note", "residual_risk_accepted"},
             f"{subject} redistribution review record",
         )
         reviewed_on = review["reviewed_on_utc"]
@@ -553,11 +553,21 @@ def _validate_distribution_policy(
             or any(ord(char) < 32 and char not in "\n\t" for char in note)
         ):
             raise AssetManifestError(f"{subject} review decision note is empty or invalid")
+        if type(review["residual_risk_accepted"]) is not bool:
+            raise AssetManifestError(f"{subject} residual-risk acceptance must be an explicit boolean")
     if policy["distribution_approved"] is True and (
-        status != "permissive" or review is None
+        status not in {"permissive", "conditional"} or review is None
     ):
         raise AssetManifestError(
-            f"{subject} cannot be approved without a permissive status and explicit review record"
+            f"{subject} cannot be approved without an explicit review record and an approvable status"
+        )
+    if (
+        policy["distribution_approved"] is True
+        and status == "conditional"
+        and review["residual_risk_accepted"] is not True
+    ):
+        raise AssetManifestError(
+            f"{subject} conditional approval requires explicit residual-risk acceptance"
         )
 
 
@@ -665,10 +675,16 @@ def require_distribution_approval(manifest: Mapping[str, Any] | None = None) -> 
     ]
     policies.append(("Vosk models", actual_manifest["vosk_distribution_policy"]))
     for subject, policy in policies:
+        review = policy["review_record"]
+        status_is_approvable = policy["status"] == "permissive" or (
+            policy["status"] == "conditional"
+            and isinstance(review, dict)
+            and review.get("residual_risk_accepted") is True
+        )
         if (
-            policy["status"] != "permissive"
+            not status_is_approvable
             or policy["distribution_approved"] is not True
-            or policy["review_record"] is None
+            or review is None
         ):
             blocked.append(f"{subject} ({policy['status']})")
     if blocked:

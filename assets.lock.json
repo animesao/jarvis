@@ -1,7 +1,7 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "state": "bootstrap-blocked",
-  "blocker": "Keep asset downloads and release packaging blocked until the successful provenance artifact is independently validated, the Piper voice redistribution reviews are complete, and the Vosk notice obligations are reviewed.",
+  "blocker": "Keep asset downloads and release packaging blocked: the recovered provenance report is future-dated relative to this review date and cannot currently substantiate lock pins; Piper redistribution decisions and Vosk notice completion must also be independently recorded.",
   "redistribution_policy": {
     "ru_RU-denis-medium": {
       "status": "requires_maintainer_review",
