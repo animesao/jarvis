@@ -257,6 +257,28 @@ class PiperMetadataTests(unittest.TestCase):
         self.assertEqual(parsed["files"]["piper_ru_model"]["reported_size_bytes"], len(_piper_payload(bootstrap.PIPER_SPECS[0])))
         self.assertEqual(parsed["files"]["piper_ru_config"]["storage_kind"], "git-blob")
 
+    def test_card_parser_extracts_bulleted_dataset_license_and_finetuned_lineage(self) -> None:
+        card = (
+            "# Voice\n\n"
+            "## Dataset\n"
+            "* URL: https://github.com/OHF-Voice/voice-datasets\n"
+            "* License: CC0\n\n"
+            "## Training\n"
+            "Finetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), "
+            "with MRD and SDP.\n"
+        ).encode("utf-8")
+
+        facts = bootstrap.inspect_piper_card(card, "en_US-joe-medium")
+
+        self.assertIn("License: CC0", facts["dataset_section"])
+        self.assertEqual(facts["direct_dataset_license"], "CC0")
+        self.assertIn("Finetuned from the rdh base model", facts["training_lineage"])
+        self.assertIn("the rdh base model", facts["base_model"])
+        # A mention in the voice card's training line is not a substitute for
+        # the exact base-model card or its independent review.
+        self.assertIsNone(facts["base_model_dataset_license"])
+        self.assertIsNone(facts["required_attribution"])
+
     def test_revision_parser_rejects_mutable_or_mismatched_revisions_and_missing_paths(self) -> None:
         payload, _files = _piper_api_payload()
         with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "full immutable"):

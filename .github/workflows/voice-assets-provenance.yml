@@ -123,7 +123,28 @@ jobs:
               lines.append(f"| `{asset_id}` | {size} | `{digest}` | `{basis}` |")
               note = f"{asset_id}: size_bytes={size}; sha256={digest}; basis={basis}"
               if asset_id.startswith("piper_"):
-                  note += f"; piper_commit={report['piper_revision']['commit_sha']}"
+                  metadata = item["upstream_metadata"]
+                  note += (
+                      f"; piper_commit={report['piper_revision']['commit_sha']}"
+                      f"; final_host={item['final_source_host']}"
+                      f"; storage={metadata.get('storage_kind')}"
+                      f"; upstream_size_bytes={metadata.get('reported_size_bytes')}"
+                      f"; lfs_oid={metadata.get('lfs_oid')}"
+                      f"; lfs_sha256={metadata.get('lfs_sha256')}"
+                      f"; xet_hash={metadata.get('xet_hash')}"
+                      f"; git_blob_id={metadata.get('git_blob_id')}"
+                  )
+              elif asset_id.startswith("vosk_"):
+                  structure = item["structure_validation"]
+                  metadata = item["upstream_metadata"]
+                  note += (
+                      f"; model_root={structure.get('expected_model_root')}"
+                      f"; member_count={structure.get('member_count')}"
+                      f"; required_model_files={','.join(structure.get('required_model_files', []))}"
+                      f"; license_notice_files={','.join(structure.get('license_notice_attribution_files', []))}"
+                      f"; documentation_files={','.join(structure.get('documentation_files', []))}"
+                      f"; publisher_digest_observation={metadata.get('publisher_digest_observation')}"
+                  )
               if asset_id in {"piper_ru_card", "piper_en_card"}:
                   card = item["structure_validation"]
                   note += "; exact_card=" + "; ".join(

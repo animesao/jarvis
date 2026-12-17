@@ -1376,12 +1376,15 @@ def inspect_piper_card(data: bytes, voice: str) -> dict[str, Any]:
     base_license_text = section_text(lambda heading: "base" in heading and "licen" in heading)
     attribution_text = section_text(lambda heading: "attribution" in heading or "citation" in heading)
     if license_text is None and dataset_text:
-        license_match = re.search(r"(?im)^\s*(?:dataset\s+)?licen[cs]e\s*:\s*(.+)$", dataset_text)
+        license_match = re.search(
+            r"(?im)^\s*(?:[-*+]\s*)?(?:dataset\s+)?licen[cs]e\s*:\s*(.+)$",
+            dataset_text,
+        )
         if license_match:
             license_text = license_match.group(1).strip()
     if base_model_text is None:
         base_match = re.search(
-            r"(?im)^\s*(?:base\s+model|fine[- ]tuned\s+from|trained\s+from)\s*:\s*(.+)$",
+            r"(?im)^\s*(?:[-*+]\s*)?(?:base\s+model|fine[- ]?tuned\s+from|trained\s+from)\s*:?\s+(.+)$",
             text,
         )
         if base_match:
