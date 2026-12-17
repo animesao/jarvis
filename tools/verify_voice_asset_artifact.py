@@ -39,7 +39,8 @@ EXPECTED_ARTIFACT_NAME = "voice-assets-bootstrap-report"
 EXPECTED_MAIN_BRANCH = "main"
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 MAX_REPORT_BYTES = bootstrap.MAX_REPORT_BYTES
-MAX_ANNOTATION_BYTES = 48 * 1024
+MAX_ANNOTATION_CHUNK_CHARS = 6_000
+MAX_ANNOTATION_CHUNKS = 40
 ARTIFACT_ID_RE = re.compile(r"[1-9][0-9]{0,19}\Z")
 RUN_ID_RE = ARTIFACT_ID_RE
 _SHA256_RE = re.compile(r"sha256:([0-9a-f]{64})\Z")
@@ -397,15 +398,23 @@ def main(argv: list[str] | None = None) -> int:
         if args.summary is not None:
             _write_summary(result, args.summary)
         encoded = result["report"]["base64"]
-        if len(encoded) > MAX_ANNOTATION_BYTES:
-            raise ArtifactVerificationError("validated report is too large for the check-run evidence annotation")
+        chunks = [
+            encoded[index:index + MAX_ANNOTATION_CHUNK_CHARS]
+            for index in range(0, len(encoded), MAX_ANNOTATION_CHUNK_CHARS)
+        ]
+        if not chunks or len(chunks) > MAX_ANNOTATION_CHUNKS:
+            raise ArtifactVerificationError("validated report is too large for bounded check-run evidence annotations")
         # Base64 uses no workflow-command delimiters; no raw report text is emitted as a command.
-        print(f"::notice file=docs/ASSET_PROVENANCE.md,line=1,title=Validated voice provenance report::{encoded}")
+        for index, chunk in enumerate(chunks, 1):
+            title = f"Validated voice provenance report {index}/{len(chunks)}"
+            print(
+                f"::notice file=docs/ASSET_PROVENANCE.md,line={index},title={title}::{chunk}"
+            )
         print(
-            "::notice file=docs/ASSET_PROVENANCE.md,line=2,title=Validated report digests::"
+            "::notice file=docs/ASSET_PROVENANCE.md,line=99,title=Validated report digests::"
             f"run={result['source_run']['id']}; artifact={result['artifact']['id']}; "
             f"archive_sha256={result['artifact']['archive_sha256']}; "
-            f"report_sha256={result['report']['sha256']}"
+            f"report_sha256={result['report']['sha256']}; chunks={len(chunks)}"
         )
     except (ArtifactVerificationError, OSError, ValueError, KeyError, TypeError) as error:
         # Never print token-bearing URLs, signed query strings, or response bodies.
