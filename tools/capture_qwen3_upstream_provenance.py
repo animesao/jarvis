@@ -599,7 +599,7 @@ def _safe_diagnostic_message(error: BaseException) -> str:
         text = str(error)
     else:
         text = "operation failed; untrusted exception details omitted"
-    text = re.sub(r"https?://[^\s\"'<>]+", "<URL omitted>", text)
+    text = re.sub(r"(?i)https?://[^\s\"'<>]+", "<URL omitted>", text)
     text = re.sub(r"(?i)\bhf_[A-Za-z0-9]{20,}\b", "<credential omitted>", text)
     text = re.sub(r"(?i)\bbearer\s+\S+", "Bearer <credential omitted>", text)
     return text[:1000]
@@ -710,7 +710,7 @@ def _record_failure(
 def _sanitized_command_tail(output: str, max_lines: int = 24) -> list[str]:
     lines: list[str] = []
     for line in output.splitlines()[-max_lines:]:
-        text = re.sub(r"https?://[^\s\"'<>]+", "<URL omitted>", line)
+        text = re.sub(r"(?i)https?://[^\s\"'<>]+", "<URL omitted>", line)
         text = re.sub(r"(?i)\bhf_[A-Za-z0-9]{20,}\b", "<credential omitted>", text)
         text = re.sub(r"(?i)\bbearer\s+\S+", "Bearer <credential omitted>", text)
         text = re.sub(
@@ -1359,6 +1359,7 @@ def _run_capture(args: argparse.Namespace) -> int:
             else:
                 category = _metadata_validation_failure_category(error, metadata_validation_stage)
                 error = CaptureError("canonical metadata failed bounded validation", category=category)
+            evidence["metadata"]["status"] = "validation_failed"
             evidence["metadata"]["validation_substage"] = metadata_validation_stage
             _record_failure(evidence, "canonical_metadata_validation", error)
             evidence["acquisition"]["status"] = "failed"

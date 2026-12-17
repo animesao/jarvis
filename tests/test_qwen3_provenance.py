@@ -189,6 +189,8 @@ class Qwen3ProvenanceParserTests(unittest.TestCase):
             {"notes": "token=not-to-be-recorded"},
             {"download": "https://cdn.example/model?X-Amz-Signature=hidden"},
             {"download": "https://cdn.example/model?version=1"},
+            {"download": "HTTPS://CDN.EXAMPLE/model?X-Amz-Signature=hidden"},
+            {"download": "HTTPS://user:password@cdn.example/model"},
             {"download": "https://user:password@cdn.example/model"},
         ):
             with self.subTest(unsafe=unsafe), self.assertRaises(provenance.ProvenanceError):
@@ -602,11 +604,20 @@ class Qwen3ProvenanceCaptureSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(capture.CaptureError, "outside the six-file allowlist"):
             capture._asset_url("unexpected.bin")
         message = capture._safe_diagnostic_message(
-            RuntimeError("failed https://cdn.example/payload?token=private hf_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890")
+            RuntimeError(
+                "failed https://cdn.example/payload?token=private "
+                "HTTPS://cdn.example/payload?X-Amz-Signature=uppersecret "
+                "hf_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"
+            )
         )
         self.assertNotIn("token=private", message)
+        self.assertNotIn("X-Amz-Signature=uppersecret", message)
         self.assertNotIn("hf_ABCDEFGHIJKLMNOPQRSTUVWXYZ", message)
-        self.assertNotIn("https://", message)
+        self.assertNotIn("https://", message.casefold())
+        command_tail = capture._sanitized_command_tail(
+            "failed HTTPS://cdn.example/payload?X-Amz-Signature=uppersecret"
+        )
+        self.assertNotIn("uppersecret", " ".join(command_tail))
 
     def test_production_gate_precheck_observes_required_fail_closed_values(self) -> None:
         gates = capture._verify_production_gates(provenance.Path(__file__).resolve().parents[1])
@@ -727,6 +738,52 @@ class Qwen3ProvenanceCaptureSafetyTests(unittest.TestCase):
             )
             self.assertFalse(package["validation"]["real_model_inference_performed"])
             self.assertNotIn(TEST_BYTES["model.safetensors"].decode("ascii"), json.dumps(package))
+
+    def test_metadata_validation_failure_is_persisted_as_failed_without_payload_requests(self) -> None:
+        repository_root = Path(__file__).resolve().parents[1]
+        unsafe_body = json.dumps(
+            {"id": provenance.REPOSITORY_ID, "private_token": "must-not-be-recorded"}
+        ).encode("utf-8")
+        resources = {
+            "sampled_at_utc": "2026-01-01T00:00:00Z",
+            "effective_memory_available_bytes": 8 * (1 << 30),
+            "available_disk_bytes": 20 * (1 << 30),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            temp_root = Path(directory)
+            evidence_dir = temp_root / "evidence"
+            args = argparse.Namespace(
+                repository_root=repository_root,
+                scratch_parent=temp_root / "scratch",
+                evidence_dir=evidence_dir,
+            )
+            with (
+                patch.object(
+                    capture,
+                    "_fetch_canonical_metadata",
+                    return_value=(
+                        unsafe_body,
+                        {"status_code": 200, "headers": {"content-type": "application/json"}},
+                        0,
+                    ),
+                ) as metadata_request,
+                patch.object(capture, "collect_runner_resources", return_value=resources),
+                patch.object(capture, "_download_one") as download,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(capture._run_capture(args), 1)
+
+            metadata_request.assert_called_once_with()
+            download.assert_not_called()
+            package = json.loads(
+                (evidence_dir / "qwen3-provenance-evidence.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(package["metadata"]["status"], "validation_failed")
+            self.assertEqual(package["metadata"]["validation_substage"], "raw_metadata_privacy")
+            self.assertEqual(package["acquisition"]["file_get_attempts"], 0)
+            self.assertEqual(package["diagnostics"][-1]["category"], "metadata_model_token_field_rejected")
+            self.assertNotIn("must-not-be-recorded", json.dumps(package))
+            self.assertEqual(list((temp_root / "scratch").iterdir()), [])
 
     def test_external_output_directories_reject_tracked_repository_paths(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
