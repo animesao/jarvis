@@ -201,9 +201,15 @@ class BootstrapIntegrityError(BootstrapError):
 
 
 class HttpStatusError(BootstrapError):
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, *, operation: str, url: str) -> None:
         self.status = status
-        super().__init__(f"official source returned HTTP {status}")
+        try:
+            host = urllib.parse.urlsplit(url).hostname or ""
+        except ValueError:
+            host = ""
+        if not re.fullmatch(r"[a-z0-9.-]{1,253}", host):
+            host = "unknown host"
+        super().__init__(f"official source returned HTTP {status} during {operation} (host: {host})")
 
 
 @dataclass(frozen=True)
@@ -366,7 +372,7 @@ def _request_metadata(
     except urllib.error.HTTPError as error:
         status = int(error.code)
         error.close()
-        raise HttpStatusError(status) from None
+        raise HttpStatusError(status, operation=f"metadata {method}", url=error.geturl()) from None
     except BootstrapError:
         raise
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, http.client.HTTPException) as error:
@@ -1069,9 +1075,11 @@ def download_http_asset(
         except urllib.error.HTTPError as error:
             status = int(error.code)
             error.close()
+            operation = f"asset download {target.name!r}"
+            failure = HttpStatusError(status, operation=operation, url=error.geturl())
             if status not in {408, 425, 429} and not 500 <= status <= 599:
-                raise HttpStatusError(status) from None
-            last_error = BootstrapError(f"temporary official HTTP status {status}")
+                raise failure from None
+            last_error = failure
         except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
             last_error = BootstrapError(f"official asset transfer interrupted ({type(error).__name__})")
         except BootstrapIntegrityError:
@@ -1089,7 +1097,7 @@ def download_http_asset(
         if attempt < attempts:
             time.sleep(min(sleep_seconds * attempt, 8.0))
     raise BootstrapError(
-        f"asset transfer failed after {attempts} bounded attempts ({type(last_error).__name__ if last_error else 'unknown error'})"
+        f"asset transfer failed after {attempts} bounded attempts ({last_error if last_error else 'unknown error'})"
     ) from None
 
 

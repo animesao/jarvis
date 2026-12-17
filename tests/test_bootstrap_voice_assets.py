@@ -740,5 +740,26 @@ class DownloadWorkflowTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob(".*.bootstrap-*")), [])
 
 
+class HttpFailureDiagnosticsTests(unittest.TestCase):
+    def test_forbidden_download_reports_asset_and_host_without_signed_url(self):
+        url = 'https://huggingface.co/example/model.onnx'
+        error = urllib.error.HTTPError(
+            'https://cdn.example.org/private/path?signature=secret', 403, 'Forbidden', {}, None,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'model.onnx'
+            with patch.object(bootstrap, '_open_http_response', side_effect=error) as request:
+                with self.assertRaises(bootstrap.HttpStatusError) as caught:
+                    bootstrap.download_http_asset(
+                        url, target, official_domains=('huggingface.co',), max_bytes=1024,
+                    )
+            request.assert_called_once()
+            self.assertEqual(caught.exception.status, 403)
+            self.assertIn("asset download 'model.onnx' (host: cdn.example.org)", str(caught.exception))
+            self.assertNotIn('secret', str(caught.exception))
+            self.assertNotIn('/private/path', str(caught.exception))
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+
 if __name__ == "__main__":
     unittest.main()
