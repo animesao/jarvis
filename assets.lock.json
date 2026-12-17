@@ -1,7 +1,7 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "state": "bootstrap-blocked",
-  "blocker": "No verified official-source hashes or sizes are pinned for the Vosk or Piper assets, and the selected Piper voices have no exact-revision MODEL_CARD review records. Release packaging is blocked until source provenance and redistribution review are complete.",
+  "blocker": "Keep asset downloads and release packaging blocked until the successful provenance artifact is independently validated, the Piper voice redistribution reviews are complete, and the Vosk notice obligations are reviewed.",
   "redistribution_policy": {
     "ru_RU-denis-medium": {
       "status": "requires_maintainer_review",
@@ -27,7 +27,9 @@
       "id": "vosk_ru_archive",
       "kind": "vosk_archive",
       "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
-      "allowed_hosts": ["alphacephei.com"],
+      "allowed_hosts": [
+        "alphacephei.com"
+      ],
       "filename": "vosk-model-small-ru-0.22.zip",
       "sha256": null,
       "size_bytes": null,
@@ -44,7 +46,9 @@
       "id": "vosk_en_archive",
       "kind": "vosk_archive",
       "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
-      "allowed_hosts": ["alphacephei.com"],
+      "allowed_hosts": [
+        "alphacephei.com"
+      ],
       "filename": "vosk-model-small-en-us-0.15.zip",
       "sha256": null,
       "size_bytes": null,
@@ -201,5 +205,15 @@
       "upstream_git_blob_id": null,
       "upstream_metadata_source": null
     }
-  ]
+  ],
+  "vosk_distribution_policy": {
+    "status": "requires_maintainer_review",
+    "distribution_approved": false,
+    "evidence_urls": [
+      "https://alphacephei.com/vosk/models",
+      "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
+      "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+    ],
+    "review_record": null
+  }
 }

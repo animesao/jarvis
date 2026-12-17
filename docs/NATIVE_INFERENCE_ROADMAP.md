@@ -12,7 +12,7 @@ This is a staged engineering target, not a claim that the current application al
 - **Speech recognition:** `desktop/stt.py` imports the Python Vosk package and consumes its local model. Wake-word detection and speech transcription therefore do not use `neural_runtime`.
 - **Speech synthesis:** `desktop/tts.py` calls the Python Piper package in-process for frozen builds, otherwise may launch its CLI/subprocess. It consumes local ONNX voices; this is not a J.A.R.V.I.S.-owned native speech implementation.
 - **Audio I/O:** microphone capture and playback use Python `sounddevice`/NumPy. This is device I/O rather than learned inference and can remain an outer adapter if it feeds native PCM APIs.
-- **Voice assets:** `assets.lock.json` is `bootstrap-blocked`: Vosk hashes/sizes and Piper revision/file pins are unset; voice redistribution approvals are false. No voice-model files are in this checkout. Do not package or claim readiness for unverified assets.
+- **Voice assets:** A successful [metadata-only provenance run](https://github.com/animesao/jarvis/actions/runs/50049165539) reported candidate Vosk/Piper hashes and a Piper revision, but the artifact payload has not been independently validated in this workspace. `assets.lock.json` stays `bootstrap-blocked` with null pins; separate Piper redistribution and Vosk notice reviews also remain pending. No voice-model files are in this checkout.
 
 ## Workstreams and acceptance gates
 
@@ -39,4 +39,4 @@ This is a staged engineering target, not a claim that the current application al
 
 ## Blocking inputs
 
-This checkout contains neither the Qwen3 weights nor Vosk/Piper voice files, and the locked voice manifest explicitly lacks verified file pins and redistribution approvals. Rewriting model execution in C++ cannot manufacture trained weights or establish their rights/provenance. These inputs must be resolved through approved, verifiable sources before the native speech stack or production LLM can be marked ready. Synthetic fixtures remain test-only.
+This checkout contains neither the Qwen3 weights nor Vosk/Piper voice files. A successful provenance run reported candidate voice-asset measurements, but its artifact payload has not been independently validated here, so the lock remains blocked. Separate Piper redistribution review and Vosk notice handling are also incomplete. Rewriting model execution in C++ cannot manufacture trained weights or establish rights. These inputs must be resolved through approved, verifiable sources before the native speech stack or production LLM can be marked ready. Synthetic fixtures remain test-only.

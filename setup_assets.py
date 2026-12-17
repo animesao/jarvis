@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Acquire and verify the locked offline Vosk and Piper voice assets.
 
-Normal use (after the maintainer has activated ``assets.lock.json``):
+Normal use (only after verified pins are activated in ``assets.lock.json``):
 
     python setup_assets.py            # download/install the complete voice set
     python setup_assets.py --vosk     # only the two Vosk archives/models
     python setup_assets.py --piper    # only both Piper model/config/card sets
     python setup_assets.py --verify   # offline verification; never downloads
 
-The repository lock is deliberately inactive until upstream provenance and
-actual bytes have been verified. This script fails closed while it is inactive.
+The checked-in lock stays blocked until provenance data is independently
+verified and the separate voice redistribution reviews are complete. Even an
+active lock would pin only byte identities; release packaging must also pass
+``require_distribution_approval()``. This setup path is for explicit local
+retrieval/verification and never runs implicitly at application startup.
 """
 from __future__ import annotations
 
@@ -40,7 +43,7 @@ LOCK_PATH = ROOT / "assets.lock.json"
 ASSETS_PATH = ROOT / "assets"
 CACHE_PATH = ROOT / ".asset-cache"
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 REDISTRIBUTION_STATUSES = frozenset({
     "permissive", "conditional", "restricted", "unknown", "requires_maintainer_review",
 })
@@ -145,11 +148,11 @@ class AssetManifestError(AssetError):
 
 
 class AssetLockNotReadyError(AssetError):
-    """The lock is intentionally inactive pending upstream asset verification."""
+    """The lock is blocked pending provenance verification and maintainer review."""
 
 
 class AssetDistributionNotApprovedError(AssetError):
-    """Technical pins are verified, but voice redistribution is not approved."""
+    """One or more voice asset redistribution decisions are not approved."""
 
 
 class AssetVerificationError(AssetError):
@@ -494,69 +497,83 @@ def _validate_piper_entry(entry: Mapping[str, Any], state: str) -> str | None:
     return commit
 
 
+def _validate_distribution_policy(
+    policy: Any, subject: str, evidence_hosts: Sequence[str]
+) -> None:
+    if not isinstance(policy, dict):
+        raise AssetManifestError(f"distribution policy for {subject} must be an object")
+    _expect_keys(
+        policy,
+        {"status", "distribution_approved", "evidence_urls", "review_record"},
+        f"distribution policy for {subject}",
+    )
+    status = policy["status"]
+    if not isinstance(status, str) or status not in REDISTRIBUTION_STATUSES:
+        raise AssetManifestError(f"{subject} has an unsupported redistribution status")
+    if type(policy["distribution_approved"]) is not bool:
+        raise AssetManifestError(f"{subject} distribution_approved must be a boolean")
+    evidence_urls = policy["evidence_urls"]
+    if not isinstance(evidence_urls, list) or not evidence_urls or len(evidence_urls) > 100:
+        raise AssetManifestError(f"{subject} redistribution evidence must be a non-empty URL list")
+    for index, url in enumerate(evidence_urls, 1):
+        _parse_https_url(
+            url, evidence_hosts,
+            f"{subject} evidence URL {index}", allow_query=False,
+        )
+
+    review = policy["review_record"]
+    if review is not None:
+        if not isinstance(review, dict):
+            raise AssetManifestError(f"{subject} review record must be an object or null")
+        _expect_keys(
+            review,
+            {"reviewed_on_utc", "evidence_urls", "decision_note"},
+            f"{subject} redistribution review record",
+        )
+        reviewed_on = review["reviewed_on_utc"]
+        if not isinstance(reviewed_on, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", reviewed_on) is None:
+            raise AssetManifestError(f"{subject} review date must be an ISO UTC calendar date")
+        try:
+            date.fromisoformat(reviewed_on)
+        except ValueError as error:
+            raise AssetManifestError(f"{subject} review date is invalid") from error
+        review_urls = review["evidence_urls"]
+        if not isinstance(review_urls, list) or not review_urls or len(review_urls) > 100:
+            raise AssetManifestError(f"{subject} review record must reference evidence URLs")
+        for index, url in enumerate(review_urls, 1):
+            _parse_https_url(
+                url, evidence_hosts,
+                f"{subject} review evidence URL {index}", allow_query=False,
+            )
+        note = review["decision_note"]
+        if (
+            not isinstance(note, str)
+            or not note.strip()
+            or len(note) > 4000
+            or any(ord(char) < 32 and char not in "\n\t" for char in note)
+        ):
+            raise AssetManifestError(f"{subject} review decision note is empty or invalid")
+    if policy["distribution_approved"] is True and (
+        status != "permissive" or review is None
+    ):
+        raise AssetManifestError(
+            f"{subject} cannot be approved without a permissive status and explicit review record"
+        )
+
+
 def _validate_redistribution_policy(value: Any) -> None:
     if not isinstance(value, dict) or set(value) != PIPER_VOICES:
         raise AssetManifestError("manifest redistribution_policy must cover exactly the two selected Piper voices")
     for voice, policy in value.items():
-        if not isinstance(policy, dict):
-            raise AssetManifestError(f"redistribution policy for {voice} must be an object")
-        _expect_keys(
-            policy,
-            {"status", "distribution_approved", "evidence_urls", "review_record"},
-            f"redistribution policy for {voice}",
-        )
-        status = policy["status"]
-        if not isinstance(status, str) or status not in REDISTRIBUTION_STATUSES:
-            raise AssetManifestError(f"{voice} has an unsupported redistribution status")
-        if type(policy["distribution_approved"]) is not bool:
-            raise AssetManifestError(f"{voice} distribution_approved must be a boolean")
-        evidence_urls = policy["evidence_urls"]
-        if not isinstance(evidence_urls, list) or not evidence_urls or len(evidence_urls) > 100:
-            raise AssetManifestError(f"{voice} redistribution evidence must be a non-empty URL list")
-        for index, url in enumerate(evidence_urls, 1):
-            _parse_https_url(
-                url, ["github.com", "huggingface.co"],
-                f"{voice} evidence URL {index}", allow_query=False,
-            )
+        _validate_distribution_policy(policy, voice, ["github.com", "huggingface.co"])
 
-        review = policy["review_record"]
-        if review is not None:
-            if not isinstance(review, dict):
-                raise AssetManifestError(f"{voice} review record must be an object or null")
-            _expect_keys(
-                review,
-                {"reviewed_on_utc", "evidence_urls", "decision_note"},
-                f"{voice} redistribution review record",
-            )
-            reviewed_on = review["reviewed_on_utc"]
-            if not isinstance(reviewed_on, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", reviewed_on) is None:
-                raise AssetManifestError(f"{voice} review date must be an ISO UTC calendar date")
-            try:
-                date.fromisoformat(reviewed_on)
-            except ValueError as error:
-                raise AssetManifestError(f"{voice} review date is invalid") from error
-            review_urls = review["evidence_urls"]
-            if not isinstance(review_urls, list) or not review_urls or len(review_urls) > 100:
-                raise AssetManifestError(f"{voice} review record must reference evidence URLs")
-            for index, url in enumerate(review_urls, 1):
-                _parse_https_url(
-                    url, ["github.com", "huggingface.co"],
-                    f"{voice} review evidence URL {index}", allow_query=False,
-                )
-            note = review["decision_note"]
-            if (
-                not isinstance(note, str)
-                or not note.strip()
-                or len(note) > 4000
-                or any(ord(char) < 32 and char not in "\n\t" for char in note)
-            ):
-                raise AssetManifestError(f"{voice} review decision note is empty or invalid")
-        if policy["distribution_approved"] is True and (
-            status != "permissive" or review is None
-        ):
-            raise AssetManifestError(
-                f"{voice} cannot be approved without a permissive status and explicit review record"
-            )
+
+def _validate_vosk_distribution_policy(value: Any) -> None:
+    _validate_distribution_policy(
+        value,
+        "Vosk models",
+        ["github.com", "alphacephei.com"],
+    )
 
 
 def validate_manifest_data(value: Any) -> dict[str, Any]:
@@ -565,7 +582,7 @@ def validate_manifest_data(value: Any) -> dict[str, Any]:
         raise AssetManifestError("assets.lock.json root must be an object")
     _expect_keys(
         value,
-        {"schema_version", "state", "blocker", "redistribution_policy", "assets"},
+        {"schema_version", "state", "blocker", "redistribution_policy", "vosk_distribution_policy", "assets"},
         "manifest",
     )
     if type(value["schema_version"]) is not int or value["schema_version"] != SCHEMA_VERSION:
@@ -579,6 +596,7 @@ def validate_manifest_data(value: Any) -> dict[str, Any]:
     elif value["blocker"] is not None:
         raise AssetManifestError("an active manifest must set blocker to null")
     _validate_redistribution_policy(value["redistribution_policy"])
+    _validate_vosk_distribution_policy(value["vosk_distribution_policy"])
     assets = value["assets"]
     if not isinstance(assets, list) or len(assets) != len(EXPECTED_ASSET_IDS):
         raise AssetManifestError(f"manifest must contain exactly {len(EXPECTED_ASSET_IDS)} asset records")
@@ -632,21 +650,27 @@ def _require_active(manifest: Mapping[str, Any]) -> None:
 
 
 def require_distribution_approval(manifest: Mapping[str, Any] | None = None) -> None:
-    """Fail release packaging unless both voices have explicit reviewed permissive status.
+    """Fail release packaging unless the lock and all voice assets have approval.
 
-    Technical ``verify_assets`` deliberately does not call this function: asset
-    identity and redistribution approval are separate decisions.
+    The lock must be technically active, then Vosk and both Piper voices need
+    explicit reviewed approval. Technical ``verify_assets`` deliberately does
+    not call this function: byte identity and redistribution are separate gates.
     """
     actual_manifest = load_manifest() if manifest is None else validate_manifest_data(manifest)
+    _require_active(actual_manifest)
     blocked: list[str] = []
-    for voice in sorted(PIPER_VOICES):
-        policy = actual_manifest["redistribution_policy"][voice]
+    policies = [
+        (voice, actual_manifest["redistribution_policy"][voice])
+        for voice in sorted(PIPER_VOICES)
+    ]
+    policies.append(("Vosk models", actual_manifest["vosk_distribution_policy"]))
+    for subject, policy in policies:
         if (
             policy["status"] != "permissive"
             or policy["distribution_approved"] is not True
             or policy["review_record"] is None
         ):
-            blocked.append(f"{voice} ({policy['status']})")
+            blocked.append(f"{subject} ({policy['status']})")
     if blocked:
         raise AssetDistributionNotApprovedError(
             "Release packaging is blocked until redistribution is explicitly reviewed and approved: "
