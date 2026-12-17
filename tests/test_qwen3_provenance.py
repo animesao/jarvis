@@ -499,9 +499,26 @@ class Qwen3ProvenanceCaptureSafetyTests(unittest.TestCase):
         self.assertEqual(raised.exception.category, "runner_interruption")
         self.assertEqual(str(raised.exception), "capture interrupted by the hosted runner")
 
+    def test_metadata_validation_failures_map_to_safe_reason_codes(self) -> None:
+        cases = (
+            ("raw Hub metadata contains a sensitive model_token_key at $.config", "metadata_model_token_field_rejected"),
+            ("canonical Hub metadata contains a duplicate JSON key", "metadata_duplicate_json_key"),
+            ("Hub metadata commit SHA does not equal the pinned revision", "metadata_pinned_revision_mismatch"),
+            ("Pinned revision is missing required files: vocab.json", "metadata_required_files_missing"),
+            ("unrecognized metadata failure with https://example.invalid/?token=secret", "metadata_contract_rejected"),
+        )
+        for message, expected in cases:
+            with self.subTest(expected=expected):
+                error = provenance.ProvenanceError(message)
+                self.assertEqual(
+                    capture._metadata_validation_failure_category(error, "pinned_revision_contract"),
+                    expected,
+                )
+
     def test_capture_summary_logs_safe_classification_without_diagnostic_text(self) -> None:
         evidence = capture._new_evidence()
         evidence["stage"] = "failed_canonical_metadata_request"
+        evidence["metadata"]["validation_substage"] = "raw_metadata_privacy"
         evidence["acquisition"]["status"] = "blocked_github_runner_egress"
         evidence["diagnostics"].append(
             {
@@ -514,6 +531,7 @@ class Qwen3ProvenanceCaptureSafetyTests(unittest.TestCase):
         with contextlib.redirect_stderr(output):
             capture._report_evidence_status(evidence)
         self.assertIn("blocked_github_runner_egress", output.getvalue())
+        self.assertIn("metadata_substage=raw_metadata_privacy", output.getvalue())
         self.assertIn("tls_verification_failure", output.getvalue())
         self.assertNotIn("https://", output.getvalue())
         self.assertNotIn("do-not-log", output.getvalue())

@@ -501,29 +501,34 @@ def validate_raw_metadata_is_public(payload: Any) -> None:
             for key, child in value.items():
                 text_key = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key))
                 normalized_key = re.sub(r"[^a-z0-9]+", "_", text_key.casefold()).strip("_")
-                if (
-                    normalized_key in sensitive_keys
-                    or normalized_key.endswith(
-                        (
-                            "_token",
-                            "_secret",
-                            "_password",
-                            "_api_key",
-                            "_access_key",
-                            "_private_key",
-                            "_credential",
-                            "_signature",
-                            "_auth",
-                            "_bearer",
-                        )
-                    )
-                    or any(
-                        marker in normalized_key
-                        for marker in ("authorization", "cookie", "credential", "password", "secret", "signature")
+                if normalized_key in sensitive_keys:
+                    field_class = "credential_key"
+                elif normalized_key.endswith("_token"):
+                    field_class = "model_token_key"
+                elif normalized_key.endswith(
+                    (
+                        "_secret",
+                        "_password",
+                        "_api_key",
+                        "_access_key",
+                        "_private_key",
+                        "_credential",
+                        "_signature",
+                        "_auth",
+                        "_bearer",
                     )
                 ):
+                    field_class = "credential_suffix_key"
+                elif any(
+                    marker in normalized_key
+                    for marker in ("authorization", "cookie", "credential", "password", "secret", "signature")
+                ):
+                    field_class = "credential_related_key"
+                else:
+                    field_class = None
+                if field_class is not None:
                     raise ProvenanceError(
-                        f"raw Hub metadata contains a sensitive field at {path}"
+                        f"raw Hub metadata contains a sensitive {field_class} at {path}"
                     )
                 walk(child, f"{path}.{key}")
         elif isinstance(value, list):

@@ -605,6 +605,61 @@ def _safe_diagnostic_message(error: BaseException) -> str:
     return text[:1000]
 
 
+def _metadata_validation_failure_category(error: BaseException, stage: str) -> str:
+    """Map parser/privacy failures to fixed safe labels, never raw Hub text."""
+    message = str(error) if isinstance(error, (CaptureError, provenance.ProvenanceError)) else ""
+    patterns = (
+        ("duplicate JSON key", "duplicate_json_key"),
+        ("non-standard numeric constant", "nonstandard_json_number"),
+        ("non-finite number", "nonfinite_json_number"),
+        ("nesting limit", "json_nesting_limit"),
+        ("not strict UTF-8 JSON", "invalid_json"),
+        ("sensitive credential_key", "credential_field_rejected"),
+        ("sensitive model_token_key", "model_token_field_rejected"),
+        ("sensitive credential_suffix_key", "credential_suffix_rejected"),
+        ("sensitive credential_related_key", "credential_related_field_rejected"),
+        ("sensitive field", "sensitive_field_rejected"),
+        ("token-like data", "credential_like_value_rejected"),
+        ("bearer credentials", "bearer_value_rejected"),
+        ("credential-like data", "credential_like_value_rejected"),
+        ("invalid Unicode surrogate", "invalid_unicode_surrogate"),
+        ("URL credentials", "url_credentials_rejected"),
+        ("URL query string", "url_query_rejected"),
+        ("repository identity", "repository_identity_mismatch"),
+        ("pinned revision", "pinned_revision_mismatch"),
+        ("sibling file listing", "siblings_missing"),
+        ("sibling entry limit", "sibling_limit_exceeded"),
+        ("sibling entry must", "malformed_sibling_entry"),
+        ("unsafe repository path", "unsafe_repository_path"),
+        ("invalid repository path", "invalid_repository_path"),
+        ("non-canonical repository path", "noncanonical_repository_path"),
+        ("duplicate path", "duplicate_repository_path"),
+        ("missing required files", "required_files_missing"),
+        ("Git tree identity", "git_tree_identity_invalid"),
+        ("conflicting Git tree", "git_tree_identity_conflict"),
+        ("conflicting sizes", "file_size_conflict"),
+        ("invalid size", "file_size_invalid"),
+        ("positive file size", "file_size_missing"),
+        ("per-file safety limit", "file_size_limit_exceeded"),
+        ("payload SHA-256", "payload_sha256_invalid_or_missing"),
+        ("Xet identifier", "xet_identifier_invalid"),
+        ("Git blob SHA-1", "git_blob_identity_invalid"),
+        ("usable content identity", "content_identity_missing"),
+        ("pointer-backed", "pointer_identity_missing"),
+    )
+    reason = next((label for fragment, label in patterns if fragment in message), None)
+    if reason is None:
+        if stage == "strict_json_parse":
+            reason = "json_parse_rejected"
+        elif stage == "raw_metadata_privacy":
+            reason = "privacy_rejected"
+        elif stage == "evidence_privacy_revalidation":
+            reason = "privacy_revalidation_failed"
+        else:
+            reason = "contract_rejected"
+    return f"metadata_{reason}"
+
+
 def _report_evidence_status(evidence: Mapping[str, Any]) -> None:
     """Emit a single sanitized classification line for hosted-runner diagnostics."""
     def safe_label(value: Any) -> str:
@@ -621,6 +676,7 @@ def _report_evidence_status(evidence: Mapping[str, Any]) -> None:
         f"conclusion={safe_label(evidence.get('conclusion'))} "
         f"stage={safe_label(evidence.get('stage'))} "
         f"acquisition={safe_label(acquisition.get('status') if isinstance(acquisition, Mapping) else None)} "
+        f"metadata_substage={safe_label(evidence.get('metadata', {}).get('validation_substage'))} "
         f"diagnostic_stage={safe_label(last.get('stage'))} "
         f"failure_class={safe_label(last.get('category'))}",
         file=sys.stderr,
@@ -951,6 +1007,7 @@ def _new_evidence() -> dict[str, Any]:
         },
         "metadata": {
             "status": "not_requested",
+            "validation_substage": "not_started",
             "request_attempts": 0,
             "tls_certificate_verification_enabled": True,
             "auth_header_sent": False,
@@ -1278,20 +1335,31 @@ def _run_capture(args: argparse.Namespace) -> int:
                 "response_body_sha256": body_sha256,
             }
         )
+        metadata_validation_stage = "strict_json_parse"
+        evidence["metadata"]["validation_substage"] = metadata_validation_stage
         try:
             raw_metadata = provenance.strict_json_loads(body, "canonical Hub metadata")
+            metadata_validation_stage = "raw_metadata_privacy"
+            evidence["metadata"]["validation_substage"] = metadata_validation_stage
             provenance.validate_raw_metadata_is_public(raw_metadata)
             raw_metadata_utf8 = body.decode("utf-8", errors="strict")
             evidence["metadata"]["raw_response_utf8"] = raw_metadata_utf8
             evidence["metadata"]["status"] = "sanitized_response_received"
+            metadata_validation_stage = "evidence_privacy_revalidation"
+            evidence["metadata"]["validation_substage"] = metadata_validation_stage
             _persist_evidence(evidence, evidence_dir)
+            metadata_validation_stage = "pinned_revision_contract"
+            evidence["metadata"]["validation_substage"] = metadata_validation_stage
             parsed = provenance.parse_revision_metadata(raw_metadata)
+            evidence["metadata"]["validation_substage"] = "complete"
         except (provenance.ProvenanceError, UnicodeError, CaptureError) as error:
-            if isinstance(error, provenance.ProvenanceError):
-                error = CaptureError(str(error), category="metadata_validation_failure")
-            elif isinstance(error, UnicodeError):
-                error = CaptureError("metadata JSON is not strict UTF-8", category="metadata_validation_failure")
-            evidence["metadata"]["status"] = "validation_failed"
+            if isinstance(error, UnicodeError):
+                category = "metadata_invalid_utf8"
+                error = CaptureError("metadata JSON is not strict UTF-8", category=category)
+            else:
+                category = _metadata_validation_failure_category(error, metadata_validation_stage)
+                error = CaptureError("canonical metadata failed bounded validation", category=category)
+            evidence["metadata"]["validation_substage"] = metadata_validation_stage
             _record_failure(evidence, "canonical_metadata_validation", error)
             evidence["acquisition"]["status"] = "failed"
             evidence["stage"] = "failed_canonical_metadata_validation"

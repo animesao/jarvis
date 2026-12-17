@@ -155,6 +155,7 @@ jobs:
                   "stage": label(evidence.get("stage")),
                   "acquisition": label(acquisition.get("status")),
                   "metadata": label(metadata.get("status")),
+                  "metadata_validation_substage": label(metadata.get("validation_substage")),
                   "metadata_http_status": number(metadata.get("response_status")),
                   "metadata_attempts": number(metadata.get("request_attempts")),
                   "file_get_attempts": number(acquisition.get("file_get_attempts")),
