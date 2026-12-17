@@ -562,7 +562,9 @@ class BackendOrchestrationTests(unittest.TestCase):
                     self.assertEqual(answer, "native answer")
                     runtime = factory.runtimes[0]
                     self.assertEqual(runtime.load_model_calls, [str(checkpoint)])
-                    self.assertEqual(runtime.load_tokenizer_calls, [str(tokenizer_path)])
+                    self.assertEqual(
+                        runtime.load_tokenizer_calls, [str(tokenizer_path.resolve())]
+                    )
                     model = runtime.models[0]
                     tokenizer, prompt_messages, maximum, options = model.chat_calls[0]
                     self.assertIs(tokenizer, runtime.tokenizers[0])
