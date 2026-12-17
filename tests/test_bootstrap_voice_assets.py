@@ -501,10 +501,16 @@ class ReportVerificationTests(unittest.TestCase):
         self.assertEqual(report["piper_revision"]["commit_sha"], _COMMIT)
         self.assertFalse(report["licensing_review"]["release_distribution_approved"])
         self.assertTrue(all(not voice["distribution_approved"] for voice in report["licensing_review"]["voices"]))
+        guidance = report["licensing_review"]["known_upstream_guidance"]
+        self.assertEqual(
+            [item["voice"] for item in guidance],
+            ["ru_RU-denis-medium", "en_US-joe-medium"],
+        )
+        self.assertTrue(all(item["reference"] == bootstrap.PIPER_COMMERCIAL_USE_URL for item in guidance))
         self.assertEqual((bootstrap.PROJECT_ROOT / "assets").exists(), before_assets)
 
     def test_report_rejects_modified_files_report_hashes_and_missing_files(self) -> None:
-        piper_model = self.output / "ru_RU-irina-medium.onnx"
+        piper_model = self.output / "ru_RU-denis-medium.onnx"
         original = piper_model.read_bytes()
         piper_model.write_bytes(original + b"tamper")
         with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "actual file bytes"):
@@ -539,11 +545,11 @@ class ReportVerificationTests(unittest.TestCase):
 
     def test_piper_invalid_json_and_invalid_card_encoding_are_rejected(self) -> None:
         with self.assertRaises(bootstrap.BootstrapIntegrityError):
-            bootstrap.inspect_piper_config(b'{"audio":', "ru_RU-irina-medium")
+            bootstrap.inspect_piper_config(b'{"audio":', "ru_RU-denis-medium")
         with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "not UTF-8"):
-            bootstrap.inspect_piper_card(b"## Dataset\n\xff\n## Training\n", "ru_RU-irina-medium")
+            bootstrap.inspect_piper_card(b"## Dataset\n\xff\n## Training\n", "ru_RU-denis-medium")
         with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "Training section"):
-            bootstrap.inspect_piper_card(b"## Dataset\ntext\n", "ru_RU-irina-medium")
+            bootstrap.inspect_piper_card(b"## Dataset\ntext\n", "ru_RU-denis-medium")
 
     def test_verify_existing_rejects_output_inside_repository_and_does_not_create_assets(self) -> None:
         before = (bootstrap.PROJECT_ROOT / "assets").exists()

@@ -2,22 +2,30 @@
 
 ## Current status: bootstrap blocked
 
-`assets.lock.json` uses schema version 2 and lists the two selected Vosk archives
-and all six selected Piper files. It also records per-voice redistribution
-status and a separate explicit review/approval record. Its state is intentionally
-`bootstrap-blocked`; every measured `size_bytes` and `sha256` is `null`, and no
-Piper repository commit is claimed. The allowed outbound hosts for this run do
-not include the canonical Vosk model host (`alphacephei.com`) or Piper voice
-repository host (`huggingface.co`). No model or archive bytes were acquired in
-this task. Consequently, there are no actual asset hashes, ZIP contents, exact
-Piper revision, or exact-revision model cards to report.
+`assets.lock.json` uses schema version 2 and lists the two Vosk archives and
+six Piper files selected for the first desktop package. It also records
+per-voice redistribution status and a separate explicit review/approval record.
+Its state is intentionally `bootstrap-blocked`; every measured `size_bytes`
+and `sha256` is `null`, and no immutable Piper repository commit is pinned.
+The sandbox where the initial investigation ran could not access the canonical
+Vosk model host (`alphacephei.com`) or Piper voice repository
+(`huggingface.co`), so it acquired no source bytes. This is an execution
+sandbox limitation, not an upstream availability claim. The current GitHub
+release dry run stops because the lock is deliberately inactive;
+it does not establish that the hosts are unreachable from GitHub Actions.
+Consequently, there are no verified archive hashes/ZIP contents or exact
+Piper revision/model cards in this checkout yet.
 
-This is not an upstream availability claim. The assets may be available to a
-maintainer from an appropriately configured network. This checkout must not
-substitute values from another build, mirror, mutable branch, installer hash,
-or guess. `python setup_assets.py` and `python setup_assets.py --verify` fail
-closed while the lock is inactive; release jobs likewise stop before freezing.
-Normal application startup still does not download assets.
+The selected Piper candidates were changed from `ru_RU-irina-medium` and
+`en_US-lessac-medium` to `ru_RU-denis-medium` and `en_US-joe-medium` after
+reviewing Piper's pinned commercial-use guidance. That guidance lists both
+medium voices in its `rdh`-based CC0 group. This is only an initial screening:
+the exact immutable-revision cards and training lines still must be acquired
+and checked, and redistribution approval remains false until that review is
+recorded. No hash or permission is inferred from an installer or an older
+build. `python setup_assets.py` and `python setup_assets.py --verify` therefore
+continue to fail closed while the lock is inactive. Normal application startup
+still does not download assets.
 
 ## Asset provenance rows
 
@@ -30,29 +38,30 @@ contents and embedded notices remain uninspected.
 | --- | --- | --- | --- | --- | --- |
 | `vosk_ru_archive` | [Official Vosk HTTPS archive](https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip) | `vosk-model-small-ru-0.22` | 45 MB, as listed by the [official Vosk model catalog at commit `f10f63bc6d751cf5c4198a7dc88515f40f2d7020`](https://github.com/alphacep/vosk-space/blob/f10f63bc6d751cf5c4198a7dc88515f40f2d7020/models.md) | Not measured; lock fields null | **Blocked** — archive not downloaded; members, root directory, notices, checksum/signature status at the file host, and two-download comparison not verified |
 | `vosk_en_archive` | [Official Vosk HTTPS archive](https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip) | `vosk-model-small-en-us-0.15` | 40 MB, as listed by the same [official Vosk model catalog](https://github.com/alphacep/vosk-space/blob/f10f63bc6d751cf5c4198a7dc88515f40f2d7020/models.md) | Not measured; lock fields null | **Blocked** — archive not downloaded; members, root directory, notices, checksum/signature status at the file host, and two-download comparison not verified |
-| `piper_ru_model` | `rhasspy/piper-voices` · `ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream LFS metadata not verified |
-| `piper_ru_config` | `rhasspy/piper-voices` · `ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream metadata not verified |
-| `piper_ru_card` | `rhasspy/piper-voices` · `ru/ru_RU/irina/medium/MODEL_CARD` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact card bytes and dataset/training statements not inspected |
-| `piper_en_model` | `rhasspy/piper-voices` · `en/en_US/lessac/medium/en_US-lessac-medium.onnx` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream LFS metadata not verified |
-| `piper_en_config` | `rhasspy/piper-voices` · `en/en_US/lessac/medium/en_US-lessac-medium.onnx.json` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream metadata not verified |
-| `piper_en_card` | `rhasspy/piper-voices` · `en/en_US/lessac/medium/MODEL_CARD` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact card bytes and dataset/training statements not inspected |
+| `piper_ru_model` | `rhasspy/piper-voices` · `ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream LFS metadata not verified |
+| `piper_ru_config` | `rhasspy/piper-voices` · `ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream metadata not verified |
+| `piper_ru_card` | `rhasspy/piper-voices` · `ru/ru_RU/denis/medium/MODEL_CARD` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact card bytes and dataset/training statements not inspected |
+| `piper_en_model` | `rhasspy/piper-voices` · `en/en_US/joe/medium/en_US-joe-medium.onnx` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream LFS metadata not verified |
+| `piper_en_config` | `rhasspy/piper-voices` · `en/en_US/joe/medium/en_US-joe-medium.onnx.json` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact revision, file existence at that revision, actual bytes, and upstream metadata not verified |
+| `piper_en_card` | `rhasspy/piper-voices` · `en/en_US/joe/medium/MODEL_CARD` | No full commit SHA established | Not retrieved | Not measured; lock fields null | **Blocked** — exact card bytes and dataset/training statements not inspected |
 
 The expected Piper repository is the one linked by the official Piper
 [`VOICES.md`](https://github.com/OHF-Voice/piper1-gpl/blob/f1c573e11bb793b33ad027496fb7868b992685d7/docs/VOICES.md).
-Those paths are recorded as pending candidates, not as proof that all six files
-exist together at a particular immutable revision. The Piper documentation's
-example URL for another download is not a revision for these selected files.
-No `main`, tag, mirror, or fabricated commit has been substituted.
+These paths are candidates, not proof that all six files exist together at a
+particular immutable revision. The Piper documentation's example URL for a
+different voice is not a revision for these selected files. No `main`, tag,
+mirror, or fabricated commit has been substituted.
 
 ### Vosk checksum/signature finding
 
 The reviewed official Vosk catalog at the commit linked above has no SHA-256,
 checksum, or signature values alongside these model rows. The reviewed GitHub
 release metadata for `alphacep/vosk-api` did not publish these model archives as
-release assets. However, the canonical `alphacephei.com` model host could not be
-accessed from this execution environment, so the presence or absence of a
-publisher checksum/signature on that host or its official download response is
-**not conclusively established**. No project-owned pin is activated.
+release assets. The canonical `alphacephei.com` host could not be accessed from
+the original sandbox, so the presence or absence of a publisher
+checksum/signature on that host or its official download response is **not
+conclusively established**. An older GitHub dry run is not source-byte evidence
+for this lock. No project-owned pin is activated.
 
 If a maintainer later confirms that no authoritative publisher digest exists,
 each archive needs two clean downloads from its exact canonical official HTTPS
@@ -93,30 +102,33 @@ The official Piper project distinguishes the engine from its voice models:
   redistribution, and an `.onnx.json` configuration is not a substitute for a
   card.
 
-The exact two cards and their full training chains were not obtainable here.
-There are specific concerns in the current official Piper guidance that make
-maintainer review necessary before redistribution:
+The exact cards and full training chains for the selected files have not yet
+been acquired. The official [commercial-use guidance at commit
+`31c3011967fe18501621032937acdcd6bd358438`](https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md)
+lists `ru_RU-denis-medium` and `en_US-joe-medium` in its `rdh`-based CC0 group.
+That is a strong candidate-screening result, but it is not a substitute for
+checking that the exact pinned `MODEL_CARD` for each downloaded file names the
+expected training lineage. The `rdh` base and each direct dataset must be
+verified against the corresponding exact-revision cards before approval.
 
-- The official [commercial-use guidance at the same commit](https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md)
-  lists `irina` among datasets with **no documented license**. That is not a
-  conclusion that rights do or do not exist. The exact `ru_RU-irina-medium`
-  card, trainer, and chain must be checked at the selected file revision.
+The previous voice candidates are deliberately no longer selected:
+
+- The same official commercial-use guidance lists `irina` among datasets with
+  **no documented license**. This is not a conclusion that rights do or do not
+  exist; it is an avoidable uncertainty for the first installer.
 - The official [voice licensing guidance](https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md)
   identifies `en_US-lessac-medium` with the Lessac Blizzard 2013 corpus and
-  describes its use as limited to research and exploration of speech
-  technology, excluding commercial use of the resulting synthesis. The Piper
-  project says it holds no permission from Lessac Technologies/CSTR and makes
-  no representation about rights from those recordings.
-- Piper also documents ongoing retraining: same-named files may have different
-  base chains depending on the copy/revision. Its current guidance says the
-  exact card identifies which copy is present. Since this task did not establish
-  a `piper-voices` commit or inspect either card, it cannot determine whether
-  the requested Lessac-named file has that historical chain or a later one.
+  describes restrictions on use of the resulting synthesis. The Piper project
+  says it holds no permission from Lessac Technologies/CSTR and makes no
+  representation about rights from those recordings.
+- Piper documents ongoing retraining: same-named files may have different base
+  chains depending on the copy/revision. The exact card for the downloaded
+  immutable revision is authoritative for identifying that copy.
 
-Before activating Piper pins or publishing an installer, a maintainer must
-inspect the exact-revision cards, follow both full training chains, record
-attribution/share-alike/non-commercial/other obligations and uncertainties,
-and explicitly review redistribution. Seek qualified legal review where
+Before activating Piper pins or publishing an installer, the exact-revision
+cards and training lineage must be checked and a review record added for each
+selected voice. The record should capture attribution/share-alike/non-commercial
+or other obligations and any uncertainty. Seek qualified legal review where
 needed. Do not treat the byte lock, Piper engine license, or a dataset license
 as unrestricted rights to the ONNX weights or generated speech.
 

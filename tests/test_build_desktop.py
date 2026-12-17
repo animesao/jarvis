@@ -128,7 +128,7 @@ class DesktopAssetVerificationTests(unittest.TestCase):
                 (root / f"vosk-{language}" / model_name / "am").mkdir(parents=True)
             voices = root / "piper-voices"
             voices.mkdir(parents=True)
-            for name in ("ru_RU-irina-medium", "en_US-lessac-medium"):
+            for name in ("ru_RU-denis-medium", "en_US-joe-medium"):
                 for suffix in (".onnx", ".onnx.json", ".MODEL_CARD"):
                     (voices / f"{name}{suffix}").write_bytes(b"test fixture")
 

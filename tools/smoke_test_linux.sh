@@ -208,7 +208,7 @@ for language in ru en; do
   done
   [[ "$model_found" -eq 1 ]]
 done
-for voice in ru_RU-irina-medium en_US-lessac-medium; do
+for voice in ru_RU-denis-medium en_US-joe-medium; do
   [[ -s "$asset_root/piper-voices/$voice.onnx" ]]
   [[ -s "$asset_root/piper-voices/$voice.onnx.json" ]]
   [[ -s "$asset_root/piper-voices/$voice.MODEL_CARD" ]]

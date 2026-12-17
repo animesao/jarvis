@@ -183,7 +183,7 @@ try {
             throw "A required Vosk model is missing."
         }
     }
-    foreach ($voiceName in @('ru_RU-irina-medium', 'en_US-lessac-medium')) {
+    foreach ($voiceName in @('ru_RU-denis-medium', 'en_US-joe-medium')) {
         foreach ($suffix in @('.onnx', '.onnx.json', '.MODEL_CARD')) {
             $voiceFile = Join-Path (Join-Path $assetRoot 'piper-voices') "$voiceName$suffix"
             if (-not (Test-Path -LiteralPath $voiceFile -PathType Leaf) -or

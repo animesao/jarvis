@@ -143,15 +143,16 @@ Piper model/config/MODEL_CARD triplets are validated together and installed as
 a verified directory set. The packaged diagnostic and both installer smoke
 tests require each voice's card.
 
-The checked-in lock is currently `bootstrap-blocked`: source hosts are outside
-this execution environment's outbound allowlist, no actual asset bytes have
-been acquired, and all eight size/hash pins remain null. `--verify` is offline
-and fails closed on that lock. Release packaging therefore cannot proceed until
-the upstream research and digest bootstrap documented in
-[`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md) is completed. Regular CI tests use
-small synthetic fixtures and do not fetch models. These fixtures validate the
-code paths only; they are not evidence of official asset identity, licensing,
-or successful release packaging.
+The checked-in lock is currently `bootstrap-blocked`: this checkout has no
+verified source bytes, all eight size/hash pins are null, and the selected Piper
+files do not have exact-revision card review records. `--verify` is offline and
+fails closed on that lock. The GitHub release dry run consequently stops before
+freezing; this is the lock's deliberate gate, not evidence that GitHub Actions
+cannot reach the source hosts. Complete the official-source acquisition and
+review documented in [`ASSET_PROVENANCE.md`](ASSET_PROVENANCE.md) before
+packaging. Regular CI tests use small synthetic fixtures and do not fetch
+models. These fixtures validate code paths only; they are not evidence of
+official asset identity, licensing, or successful release packaging.
 
 Do not infer or report an upstream asset hash from an installer hash. Each
 workflow run separately records and verifies the SHA-256 of the installer it

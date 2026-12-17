@@ -13,5 +13,5 @@ Release notes published on GitHub are extracted from the matching version sectio
 ### Release notes
 - The Windows installer is `JARVIS-0.1.0-windows-x64-setup.exe`; install it per-user and use the Start menu shortcut.
 - The Linux package is `JARVIS-0.1.0-linux-x64.deb`; install it with `sudo apt install ./JARVIS-0.1.0-linux-x64.deb` on Ubuntu 22.04 or a compatible x86-64 distribution.
-- AI chat still requires a separately installed Ollama service and model (by default, `qwen3:0.6b`). The installer does not bundle an LLM or Ollama.
+- Free-form AI chat uses the native `neural_runtime` path but remains unavailable until separately managed local LLM weights and tokenizer pass the documented provenance/readiness gates. The installer does not bundle model weights or tokenizer assets and does not require Ollama.
 - Update notices open the GitHub release page; updates are reviewed and installed by the user, not applied silently.

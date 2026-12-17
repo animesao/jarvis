@@ -170,7 +170,8 @@ class AssetManifestTests(unittest.TestCase):
 
         self.assertEqual(manifest["schema_version"], 2)
         self.assertEqual(manifest["state"], "bootstrap-blocked")
-        self.assertIn("allowlist", manifest["blocker"])
+        self.assertIn("No verified official-source hashes or sizes are pinned", manifest["blocker"])
+        self.assertIn("redistribution review", manifest["blocker"])
         self.assertEqual(
             {entry["id"] for entry in manifest["assets"]},
             set(setup_assets.EXPECTED_ASSET_IDS),
@@ -248,13 +249,13 @@ class AssetManifestTests(unittest.TestCase):
         setup_assets.require_distribution_approval(validated)
 
         pending = copy.deepcopy(approved)
-        pending["redistribution_policy"]["en_US-lessac-medium"]["distribution_approved"] = False
-        pending["redistribution_policy"]["en_US-lessac-medium"]["review_record"] = None
+        pending["redistribution_policy"]["en_US-joe-medium"]["distribution_approved"] = False
+        pending["redistribution_policy"]["en_US-joe-medium"]["review_record"] = None
         with self.assertRaises(setup_assets.AssetDistributionNotApprovedError):
             setup_assets.require_distribution_approval(setup_assets.validate_manifest_data(pending))
 
         unsafe = copy.deepcopy(approved)
-        unsafe["redistribution_policy"]["ru_RU-irina-medium"]["status"] = "conditional"
+        unsafe["redistribution_policy"]["ru_RU-denis-medium"]["status"] = "conditional"
         with self.assertRaisesRegex(setup_assets.AssetManifestError, "permissive status"):
             setup_assets.validate_manifest_data(unsafe)
 
@@ -541,11 +542,11 @@ class PiperSetTests(unittest.TestCase):
     def test_valid_two_voice_model_config_and_card_sets(self) -> None:
         setup_assets.validate_manifest_data(self.manifest)
         setup_assets.validate_piper_set(self.voice_dir, self.entries)
-        self.assertTrue((self.voice_dir / "ru_RU-irina-medium.MODEL_CARD").is_file())
-        self.assertTrue((self.voice_dir / "en_US-lessac-medium.MODEL_CARD").is_file())
+        self.assertTrue((self.voice_dir / "ru_RU-denis-medium.MODEL_CARD").is_file())
+        self.assertTrue((self.voice_dir / "en_US-joe-medium.MODEL_CARD").is_file())
 
     def test_missing_card_invalid_metadata_and_unexpected_files_are_rejected(self) -> None:
-        ru_card = self.voice_dir / "ru_RU-irina-medium.MODEL_CARD"
+        ru_card = self.voice_dir / "ru_RU-denis-medium.MODEL_CARD"
         ru_card.unlink()
         with self.assertRaisesRegex(setup_assets.AssetVerificationError, "exactly the six"):
             setup_assets.validate_piper_set(self.voice_dir, self.entries)
@@ -616,7 +617,8 @@ class AssetCliAndOfflineVerificationTests(unittest.TestCase):
         ):
             result = setup_assets.main(["--verify"])
         self.assertEqual(result, 2)
-        self.assertIn("outside this execution environment", stderr.getvalue())
+        self.assertIn("No verified official-source hashes or sizes are pinned", stderr.getvalue())
+        self.assertIn("exact-revision MODEL_CARD review records", stderr.getvalue())
 
     def test_verify_cli_checks_fixture_assets_offline_without_downloading(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -145,45 +145,45 @@ VOSK_SPECS: tuple[dict[str, Any], ...] = (
 PIPER_SPECS: tuple[dict[str, str], ...] = (
     {
         "asset_id": "piper_ru_model",
-        "voice": "ru_RU-irina-medium",
+        "voice": "ru_RU-denis-medium",
         "role": "model",
-        "repo_path": "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
-        "filename": "ru_RU-irina-medium.onnx",
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+        "filename": "ru_RU-denis-medium.onnx",
     },
     {
         "asset_id": "piper_ru_config",
-        "voice": "ru_RU-irina-medium",
+        "voice": "ru_RU-denis-medium",
         "role": "config",
-        "repo_path": "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json",
-        "filename": "ru_RU-irina-medium.onnx.json",
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+        "filename": "ru_RU-denis-medium.onnx.json",
     },
     {
         "asset_id": "piper_ru_card",
-        "voice": "ru_RU-irina-medium",
+        "voice": "ru_RU-denis-medium",
         "role": "card",
-        "repo_path": "ru/ru_RU/irina/medium/MODEL_CARD",
-        "filename": "ru_RU-irina-medium.MODEL_CARD",
+        "repo_path": "ru/ru_RU/denis/medium/MODEL_CARD",
+        "filename": "ru_RU-denis-medium.MODEL_CARD",
     },
     {
         "asset_id": "piper_en_model",
-        "voice": "en_US-lessac-medium",
+        "voice": "en_US-joe-medium",
         "role": "model",
-        "repo_path": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
-        "filename": "en_US-lessac-medium.onnx",
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx",
+        "filename": "en_US-joe-medium.onnx",
     },
     {
         "asset_id": "piper_en_config",
-        "voice": "en_US-lessac-medium",
+        "voice": "en_US-joe-medium",
         "role": "config",
-        "repo_path": "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
-        "filename": "en_US-lessac-medium.onnx.json",
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+        "filename": "en_US-joe-medium.onnx.json",
     },
     {
         "asset_id": "piper_en_card",
-        "voice": "en_US-lessac-medium",
+        "voice": "en_US-joe-medium",
         "role": "card",
-        "repo_path": "en/en_US/lessac/medium/MODEL_CARD",
-        "filename": "en_US-lessac-medium.MODEL_CARD",
+        "repo_path": "en/en_US/joe/medium/MODEL_CARD",
+        "filename": "en_US-joe-medium.MODEL_CARD",
     },
 )
 
@@ -1698,8 +1698,8 @@ def _build_licensing_review(records: Sequence[Mapping[str, Any]], commit: str) -
     by_id = {item["asset_id"]: item for item in records}
     voice_rows: list[dict[str, Any]] = []
     for voice, card_id, model_id in (
-        ("ru_RU-irina-medium", "piper_ru_card", "piper_ru_model"),
-        ("en_US-lessac-medium", "piper_en_card", "piper_en_model"),
+        ("ru_RU-denis-medium", "piper_ru_card", "piper_ru_model"),
+        ("en_US-joe-medium", "piper_en_card", "piper_en_model"),
     ):
         card = by_id[card_id]
         structure = card["structure_validation"]
@@ -1733,14 +1733,14 @@ def _build_licensing_review(records: Sequence[Mapping[str, Any]], commit: str) -
         "release_distribution_approved": False,
         "known_upstream_guidance": [
             {
-                "voice": "ru_RU-irina-medium",
+                "voice": "ru_RU-denis-medium",
                 "reference": PIPER_COMMERCIAL_USE_URL,
-                "note": "Piper guidance has previously listed irina among datasets with no documented license; verify against the exact card and training chain.",
+                "note": "The pinned Piper commercial-use guidance lists this rdh-based medium voice with a CC0 dataset; verify the exact-revision MODEL_CARD and training line before any redistribution decision.",
             },
             {
-                "voice": "en_US-lessac-medium",
-                "reference": PIPER_LICENSING_URL,
-                "note": "Piper guidance describes Lessac Blizzard 2013 restrictions; reconcile the exact selected card and training chain before any redistribution decision.",
+                "voice": "en_US-joe-medium",
+                "reference": PIPER_COMMERCIAL_USE_URL,
+                "note": "The pinned Piper commercial-use guidance lists this rdh-based medium voice with a CC0 dataset; verify the exact-revision MODEL_CARD and training line before any redistribution decision.",
             },
         ],
     }
@@ -2033,7 +2033,7 @@ def _validate_report_shape(report: Mapping[str, Any]) -> None:
     if review["engine_license_reference"] != PIPER_LICENSING_URL:
         raise BootstrapIntegrityError("Piper engine licensing reference is unexpected")
     voice_rows = review["voices"]
-    if not isinstance(voice_rows, list) or [row.get("voice") for row in voice_rows if isinstance(row, dict)] != ["ru_RU-irina-medium", "en_US-lessac-medium"]:
+    if not isinstance(voice_rows, list) or [row.get("voice") for row in voice_rows if isinstance(row, dict)] != ["ru_RU-denis-medium", "en_US-joe-medium"]:
         raise BootstrapIntegrityError("licensing review must cover the two selected voices in stable order")
     for row, card_id, model_id in zip(voice_rows, ("piper_ru_card", "piper_en_card"), ("piper_ru_model", "piper_en_model")):
         _check_exact_keys(
@@ -2100,7 +2100,7 @@ def verify_existing_output(output_directory: Path | str) -> tuple[dict[str, Any]
         _verify_asset_record(path, record, spec)
 
     commit = report["piper_revision"]["commit_sha"]
-    for voice, card_id in (("ru_RU-irina-medium", "piper_ru_card"), ("en_US-lessac-medium", "piper_en_card")):
+    for voice, card_id in (("ru_RU-denis-medium", "piper_ru_card"), ("en_US-joe-medium", "piper_en_card")):
         card_path = output / SPEC_BY_ID[card_id]["filename"]
         facts = inspect_piper_card(_read_bounded_file(card_path, PIPER_MAX_BYTES["card"]), voice)
         licensing_row = next(row for row in report["licensing_review"]["voices"] if row["voice"] == voice)

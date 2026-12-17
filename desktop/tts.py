@@ -11,8 +11,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(_ROOT, "assets")
 
 VOICES = {
-    "ru": os.path.join(ASSETS, "piper-voices", "ru_RU-irina-medium.onnx"),
-    "en": os.path.join(ASSETS, "piper-voices", "en_US-lessac-medium.onnx"),
+    "ru": os.path.join(ASSETS, "piper-voices", "ru_RU-denis-medium.onnx"),
+    "en": os.path.join(ASSETS, "piper-voices", "en_US-joe-medium.onnx"),
 }
 
 _cmd_cache: list | None = None

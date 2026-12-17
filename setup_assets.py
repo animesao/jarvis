@@ -44,7 +44,7 @@ SCHEMA_VERSION = 2
 REDISTRIBUTION_STATUSES = frozenset({
     "permissive", "conditional", "restricted", "unknown", "requires_maintainer_review",
 })
-PIPER_VOICES = frozenset({"ru_RU-irina-medium", "en_US-lessac-medium"})
+PIPER_VOICES = frozenset({"ru_RU-denis-medium", "en_US-joe-medium"})
 VOSK_PROJECT_PIN_BASIS = "project_pin_from_two_independent_canonical_downloads"
 PIPER_PIN_BASES = frozenset({
     "huggingface_content_sha256_match",
@@ -86,51 +86,51 @@ VOSK_SPECS: dict[str, dict[str, str]] = {
 PIPER_SPECS: tuple[dict[str, str], ...] = (
     {
         "id": "piper_ru_model",
-        "voice": "ru_RU-irina-medium",
+        "voice": "ru_RU-denis-medium",
         "role": "model",
-        "repo_path": "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
-        "filename": "ru_RU-irina-medium.onnx",
-        "install_filename": "ru_RU-irina-medium.onnx",
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+        "filename": "ru_RU-denis-medium.onnx",
+        "install_filename": "ru_RU-denis-medium.onnx",
     },
     {
         "id": "piper_ru_config",
-        "voice": "ru_RU-irina-medium",
+        "voice": "ru_RU-denis-medium",
         "role": "config",
-        "repo_path": "ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json",
-        "filename": "ru_RU-irina-medium.onnx.json",
-        "install_filename": "ru_RU-irina-medium.onnx.json",
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+        "filename": "ru_RU-denis-medium.onnx.json",
+        "install_filename": "ru_RU-denis-medium.onnx.json",
     },
     {
         "id": "piper_ru_card",
-        "voice": "ru_RU-irina-medium",
+        "voice": "ru_RU-denis-medium",
         "role": "card",
-        "repo_path": "ru/ru_RU/irina/medium/MODEL_CARD",
+        "repo_path": "ru/ru_RU/denis/medium/MODEL_CARD",
         "filename": "MODEL_CARD",
-        "install_filename": "ru_RU-irina-medium.MODEL_CARD",
+        "install_filename": "ru_RU-denis-medium.MODEL_CARD",
     },
     {
         "id": "piper_en_model",
-        "voice": "en_US-lessac-medium",
+        "voice": "en_US-joe-medium",
         "role": "model",
-        "repo_path": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
-        "filename": "en_US-lessac-medium.onnx",
-        "install_filename": "en_US-lessac-medium.onnx",
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx",
+        "filename": "en_US-joe-medium.onnx",
+        "install_filename": "en_US-joe-medium.onnx",
     },
     {
         "id": "piper_en_config",
-        "voice": "en_US-lessac-medium",
+        "voice": "en_US-joe-medium",
         "role": "config",
-        "repo_path": "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
-        "filename": "en_US-lessac-medium.onnx.json",
-        "install_filename": "en_US-lessac-medium.onnx.json",
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+        "filename": "en_US-joe-medium.onnx.json",
+        "install_filename": "en_US-joe-medium.onnx.json",
     },
     {
         "id": "piper_en_card",
-        "voice": "en_US-lessac-medium",
+        "voice": "en_US-joe-medium",
         "role": "card",
-        "repo_path": "en/en_US/lessac/medium/MODEL_CARD",
+        "repo_path": "en/en_US/joe/medium/MODEL_CARD",
         "filename": "MODEL_CARD",
-        "install_filename": "en_US-lessac-medium.MODEL_CARD",
+        "install_filename": "en_US-joe-medium.MODEL_CARD",
     },
 )
 EXPECTED_ASSET_IDS = frozenset((*VOSK_SPECS, *(item["id"] for item in PIPER_SPECS)))
@@ -1213,7 +1213,7 @@ def validate_piper_set(directory: Path | str, entries: Sequence[Mapping[str, Any
         path = root / entry["install_filename"]
         verify_locked_file(path, entry)
         roles_by_voice.setdefault(entry["voice"], {})[entry["role"]] = entry
-    if set(roles_by_voice) != {"ru_RU-irina-medium", "en_US-lessac-medium"}:
+    if set(roles_by_voice) != {"ru_RU-denis-medium", "en_US-joe-medium"}:
         raise AssetVerificationError("Piper install set does not contain the two selected voices")
     for voice, roles in roles_by_voice.items():
         if set(roles) != {"model", "config", "card"}:
