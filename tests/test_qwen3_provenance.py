@@ -172,9 +172,16 @@ class Qwen3ProvenanceParserTests(unittest.TestCase):
 
     def test_metadata_privacy_validator_rejects_secrets_and_any_url_query(self) -> None:
         provenance.validate_raw_metadata_is_public({"id": "Qwen/Qwen3-0.6B", "url": "https://huggingface.co/Qwen/Qwen3-0.6B"})
+        provenance.validate_raw_metadata_is_public(
+            {
+                "config": {"bos_token": "<|begin_of_text|>", "eos_token": "<|im_end|>"},
+                "tokenizer_config": {"unk_token": None, "pad_token": "<|pad|>"},
+            }
+        )
         for unsafe in (
             {"Authorization": "Bearer examplecredential"},
             {"nested": {"hf_token": "not-to-be-recorded"}},
+            {"nested": {"private_token": "not-to-be-recorded"}},
             {"X-Amz-Signature": "not-to-be-recorded"},
             {"accessKey": "not-to-be-recorded"},
             {"api-key": "not-to-be-recorded"},

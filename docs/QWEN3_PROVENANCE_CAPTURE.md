@@ -53,8 +53,12 @@ The seven-day Actions artifact contains only
 `qwen3-provenance-evidence.json` and `qwen3-provenance-evidence.md`. These
 include safe raw metadata, selected nonsensitive response headers, local/upstream
 identities, resource samples, validation outcomes, and sanitized diagnostics.
-They contain no model/tokenizer payload bytes, credentials, signed URLs, or URL
-query strings. Generated evidence is not committed automatically.
+A recursive privacy check rejects credentials, bearer/token-like values, and URLs
+with query strings; it allows only an exact set of public tokenizer special-token
+schema keys (such as `bos_token` and `eos_token`), while arbitrary token-suffixed
+keys remain rejected. The package contains no model/tokenizer payload bytes,
+credentials, signed URLs, or URL query strings. Generated evidence is not
+committed automatically.
 
 Offline parser, privacy, redirect-policy, resource-estimate, local identity,
 checkpoint-lock, and fail-closed backend tests can be run without network access:

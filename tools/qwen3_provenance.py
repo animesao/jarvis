@@ -482,6 +482,25 @@ def validate_raw_metadata_is_public(payload: Any) -> None:
         "signature",
         "token",
     }
+    # These are public Hugging Face model/tokenizer schema fields, not auth tokens.
+    # Keep the exception exact: arbitrary fields ending in `_token` remain rejected.
+    public_model_token_fields = {
+        "bos_token",
+        "cls_token",
+        "decoder_start_token",
+        "eos_token",
+        "eot_token",
+        "fim_middle_token",
+        "fim_prefix_token",
+        "fim_suffix_token",
+        "im_end_token",
+        "im_sep_token",
+        "im_start_token",
+        "mask_token",
+        "pad_token",
+        "sep_token",
+        "unk_token",
+    }
     signed_query_markers = {
         "access_token",
         "auth",
@@ -503,7 +522,7 @@ def validate_raw_metadata_is_public(payload: Any) -> None:
                 normalized_key = re.sub(r"[^a-z0-9]+", "_", text_key.casefold()).strip("_")
                 if normalized_key in sensitive_keys:
                     field_class = "credential_key"
-                elif normalized_key.endswith("_token"):
+                elif normalized_key.endswith("_token") and normalized_key not in public_model_token_fields:
                     field_class = "model_token_key"
                 elif normalized_key.endswith(
                     (
