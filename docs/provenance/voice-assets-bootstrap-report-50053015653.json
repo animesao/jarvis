@@ -1,0 +1,983 @@
+{
+  "acquired_at_utc": "2026-12-17T12:30:09Z",
+  "assets": [
+    {
+      "asset_id": "vosk_ru_archive",
+      "digest_provenance": "project_pin_from_two_independent_canonical_downloads",
+      "filename": "vosk-model-small-ru-0.22.zip",
+      "final_source_host": "alphacephei.com",
+      "final_source_scheme": "https",
+      "kind": "vosk_archive",
+      "license_metadata_references": [
+        "https://github.com/alphacep/vosk-space/blob/f10f63bc6d751cf5c4198a7dc88515f40f2d7020/models.md"
+      ],
+      "sha256": "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4",
+      "size_bytes": 46236750,
+      "source_revision": "vosk-model-small-ru-0.22",
+      "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip",
+      "structure_validation": {
+        "archive_size_bytes": 46236750,
+        "crc_test_passed": true,
+        "documentation_files": [],
+        "expected_model_root": "vosk-model-small-ru-0.22",
+        "format": "zip",
+        "license_notice_attribution_files": [],
+        "member_count": 20,
+        "members": [
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-ru-0.22",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-ru-0.22/am",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 14549370,
+            "path": "vosk-model-small-ru-0.22/am/final.mdl",
+            "size_bytes": 15862383,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-ru-0.22/conf",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 95,
+            "path": "vosk-model-small-ru-0.22/conf/mfcc.conf",
+            "size_bytes": 131,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 154,
+            "path": "vosk-model-small-ru-0.22/conf/model.conf",
+            "size_bytes": 289,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-ru-0.22/graph",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 20,
+            "path": "vosk-model-small-ru-0.22/graph/disambig_tid.int",
+            "size_bytes": 25,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 15032562,
+            "path": "vosk-model-small-ru-0.22/graph/Gr.fst",
+            "size_bytes": 32288259,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 6947345,
+            "path": "vosk-model-small-ru-0.22/graph/HCLr.fst",
+            "size_bytes": 32993810,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-ru-0.22/graph/phones",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 497,
+            "path": "vosk-model-small-ru-0.22/graph/phones/word_boundary.int",
+            "size_bytes": 2166,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-ru-0.22/ivector",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 154161,
+            "path": "vosk-model-small-ru-0.22/ivector/final.dubm",
+            "size_bytes": 168048,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 9504683,
+            "path": "vosk-model-small-ru-0.22/ivector/final.ie",
+            "size_bytes": 9927287,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 42855,
+            "path": "vosk-model-small-ru-0.22/ivector/final.mat",
+            "size_bytes": 44975,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 450,
+            "path": "vosk-model-small-ru-0.22/ivector/global_cmvn.stats",
+            "size_bytes": 1077,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 82,
+            "path": "vosk-model-small-ru-0.22/ivector/online_cmvn.conf",
+            "size_bytes": 95,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 27,
+            "path": "vosk-model-small-ru-0.22/ivector/splice.conf",
+            "size_bytes": 35,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 309,
+            "path": "vosk-model-small-ru-0.22/README",
+            "size_bytes": 660,
+            "type": "file"
+          }
+        ],
+        "required_model_files": [
+          {
+            "path": "vosk-model-small-ru-0.22/am/final.mdl",
+            "sha256": "36d67b53dc90d96ea48097f9e17e7c5937689ad76cb8bed25091317bbaf25919",
+            "size_bytes": 15862383
+          },
+          {
+            "path": "vosk-model-small-ru-0.22/conf/mfcc.conf",
+            "sha256": "1e2228006d01d805ad1c267fee9f79709ca87ac51bd82b0e3f5c69ba543f0fc4",
+            "size_bytes": 131
+          },
+          {
+            "path": "vosk-model-small-ru-0.22/conf/model.conf",
+            "sha256": "dd7178da0e99fdbe489816c1e9702c3daa28e02accacc2993e0becb7af33b80c",
+            "size_bytes": 289
+          },
+          {
+            "path": "vosk-model-small-ru-0.22/graph/HCLr.fst",
+            "sha256": "0b096f4676f306aa3e60d2244ef1e24c5c699b8794acf3c3946b59bcc9dca831",
+            "size_bytes": 32993810
+          },
+          {
+            "path": "vosk-model-small-ru-0.22/graph/Gr.fst",
+            "sha256": "189b4f67c69eb34b9d8b47b12f184665e5445667ca5264579b61c6b9eb2cef1e",
+            "size_bytes": 32288259
+          },
+          {
+            "path": "vosk-model-small-ru-0.22/graph/phones/word_boundary.int",
+            "sha256": "23081404fe1cc7338c013a4beec133637147d60472c06ab64ff88ee3d028a7b5",
+            "size_bytes": 2166
+          }
+        ],
+        "uncompressed_size_bytes": 91289240,
+        "valid_zip": true
+      },
+      "upstream_digest": null,
+      "upstream_metadata": {
+        "catalog_checksum_sidecars": [],
+        "catalog_display_size_text": "45M",
+        "catalog_entry": "| [vosk-model-small-ru-0.22](https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip)              |  45M  | 22.71 (openstt audiobooks) 31.97 (openstt youtube) 29.89 (sova devices) 11.79 (golos crowd) | Lightweight wideband model for Android/iOS and RPi | Apache 2.0 |",
+        "head_content_length_bytes": 46236750,
+        "head_final_host": "alphacephei.com",
+        "head_final_scheme": "https",
+        "live_catalog_reachable": true,
+        "pinned_catalog_revision": "f10f63bc6d751cf5c4198a7dc88515f40f2d7020",
+        "pinned_catalog_url": "https://github.com/alphacep/vosk-space/blob/f10f63bc6d751cf5c4198a7dc88515f40f2d7020/models.md",
+        "publisher_digest_observation": "not_observed_in_checked_official_metadata",
+        "publisher_sha256_sources": [],
+        "publisher_signature_links": []
+      },
+      "verification_status": "verified"
+    },
+    {
+      "asset_id": "vosk_en_archive",
+      "digest_provenance": "project_pin_from_two_independent_canonical_downloads",
+      "filename": "vosk-model-small-en-us-0.15.zip",
+      "final_source_host": "alphacephei.com",
+      "final_source_scheme": "https",
+      "kind": "vosk_archive",
+      "license_metadata_references": [
+        "https://github.com/alphacep/vosk-space/blob/f10f63bc6d751cf5c4198a7dc88515f40f2d7020/models.md"
+      ],
+      "sha256": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+      "size_bytes": 41205931,
+      "source_revision": "vosk-model-small-en-us-0.15",
+      "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
+      "structure_validation": {
+        "archive_size_bytes": 41205931,
+        "crc_test_passed": true,
+        "documentation_files": [],
+        "expected_model_root": "vosk-model-small-en-us-0.15",
+        "format": "zip",
+        "license_notice_attribution_files": [],
+        "member_count": 20,
+        "members": [
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-en-us-0.15",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-en-us-0.15/am",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 14633582,
+            "path": "vosk-model-small-en-us-0.15/am/final.mdl",
+            "size_bytes": 15962575,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-en-us-0.15/conf",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 95,
+            "path": "vosk-model-small-en-us-0.15/conf/mfcc.conf",
+            "size_bytes": 131,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 153,
+            "path": "vosk-model-small-en-us-0.15/conf/model.conf",
+            "size_bytes": 290,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-en-us-0.15/graph",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 44,
+            "path": "vosk-model-small-en-us-0.15/graph/disambig_tid.int",
+            "size_bytes": 102,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 13684365,
+            "path": "vosk-model-small-en-us-0.15/graph/Gr.fst",
+            "size_bytes": 24013795,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 4751510,
+            "path": "vosk-model-small-en-us-0.15/graph/HCLr.fst",
+            "size_bytes": 22416994,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-en-us-0.15/graph/phones",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 415,
+            "path": "vosk-model-small-en-us-0.15/graph/phones/word_boundary.int",
+            "size_bytes": 1761,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 0,
+            "path": "vosk-model-small-en-us-0.15/ivector",
+            "size_bytes": 0,
+            "type": "directory"
+          },
+          {
+            "compressed_size_bytes": 153941,
+            "path": "vosk-model-small-en-us-0.15/ivector/final.dubm",
+            "size_bytes": 168048,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 7933906,
+            "path": "vosk-model-small-en-us-0.15/ivector/final.ie",
+            "size_bytes": 8288887,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 42933,
+            "path": "vosk-model-small-en-us-0.15/ivector/final.mat",
+            "size_bytes": 44975,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 454,
+            "path": "vosk-model-small-en-us-0.15/ivector/global_cmvn.stats",
+            "size_bytes": 1080,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 82,
+            "path": "vosk-model-small-en-us-0.15/ivector/online_cmvn.conf",
+            "size_bytes": 95,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 27,
+            "path": "vosk-model-small-en-us-0.15/ivector/splice.conf",
+            "size_bytes": 35,
+            "type": "file"
+          },
+          {
+            "compressed_size_bytes": 164,
+            "path": "vosk-model-small-en-us-0.15/README",
+            "size_bytes": 199,
+            "type": "file"
+          }
+        ],
+        "required_model_files": [
+          {
+            "path": "vosk-model-small-en-us-0.15/am/final.mdl",
+            "sha256": "75370a0137f9daf8f469dedd7daa4513ae7a621f03240c6e512e2b50b656a7b6",
+            "size_bytes": 15962575
+          },
+          {
+            "path": "vosk-model-small-en-us-0.15/conf/mfcc.conf",
+            "sha256": "1e2228006d01d805ad1c267fee9f79709ca87ac51bd82b0e3f5c69ba543f0fc4",
+            "size_bytes": 131
+          },
+          {
+            "path": "vosk-model-small-en-us-0.15/conf/model.conf",
+            "sha256": "8f14cb1eeb07c762c371db648c6be688d347236155ca0f64fb13b6567a8ce81f",
+            "size_bytes": 290
+          },
+          {
+            "path": "vosk-model-small-en-us-0.15/graph/HCLr.fst",
+            "sha256": "5caafba3081e1646545ac6bff0dd7a318e53dcbdc86f237909ce1d2ac1293d34",
+            "size_bytes": 22416994
+          },
+          {
+            "path": "vosk-model-small-en-us-0.15/graph/Gr.fst",
+            "sha256": "023c8b7e30704a9e37765c635c252e608a02f361235bf94abdcf2a5225d85b20",
+            "size_bytes": 24013795
+          },
+          {
+            "path": "vosk-model-small-en-us-0.15/graph/phones/word_boundary.int",
+            "sha256": "da199d9c991e0e84681ddbb34627b915b26302d50a8fdaa23c51e2bc3a50b5c3",
+            "size_bytes": 1761
+          }
+        ],
+        "uncompressed_size_bytes": 70898967,
+        "valid_zip": true
+      },
+      "upstream_digest": null,
+      "upstream_metadata": {
+        "catalog_checksum_sidecars": [],
+        "catalog_display_size_text": "40M",
+        "catalog_entry": "| [vosk-model-small-en-us-0.15](https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip)         |  40M  | 9.85 (librispeech test-clean) 10.38 (tedlium) | Lightweight wideband model for Android and RPi | Apache 2.0 |",
+        "head_content_length_bytes": 41205931,
+        "head_final_host": "alphacephei.com",
+        "head_final_scheme": "https",
+        "live_catalog_reachable": true,
+        "pinned_catalog_revision": "f10f63bc6d751cf5c4198a7dc88515f40f2d7020",
+        "pinned_catalog_url": "https://github.com/alphacep/vosk-space/blob/f10f63bc6d751cf5c4198a7dc88515f40f2d7020/models.md",
+        "publisher_digest_observation": "not_observed_in_checked_official_metadata",
+        "publisher_sha256_sources": [],
+        "publisher_signature_links": []
+      },
+      "verification_status": "verified"
+    },
+    {
+      "asset_id": "piper_ru_model",
+      "digest_provenance": "project_measured_sha256_compared_with_huggingface_lfs_metadata",
+      "filename": "ru_RU-denis-medium.onnx",
+      "final_source_host": "us.aws.cdn.hf.co",
+      "final_source_scheme": "https",
+      "kind": "piper_file",
+      "license_metadata_references": [
+        "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/ru/ru_RU/denis/medium/MODEL_CARD",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+      ],
+      "sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+      "size_bytes": 63221984,
+      "source_revision": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+      "source_url": "https://huggingface.co/rhasspy/piper-voices/resolve/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+      "structure_validation": {
+        "model_parser_used": false,
+        "nonempty": true,
+        "note": "ONNX bytes are identity-checked; no model is loaded by this bootstrap helper.",
+        "role": "model",
+        "voice": "ru_RU-denis-medium"
+      },
+      "upstream_digest": {
+        "algorithm": "sha256",
+        "source": "Hugging Face Hub API LFS object metadata",
+        "value": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841"
+      },
+      "upstream_metadata": {
+        "download_redirect_chain": [
+          {
+            "from_host": "huggingface.co",
+            "from_scheme": "https",
+            "status": 302,
+            "to_host": "us.aws.cdn.hf.co",
+            "to_scheme": "https"
+          }
+        ],
+        "git_blob_id": "e8ab2c702a0bddc7e583fa1c95104de2b2a9dc2f",
+        "last_commit_sha": null,
+        "lfs_oid": null,
+        "lfs_sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+        "lfs_size_bytes": 63221984,
+        "raw_reported_size_bytes": 63221984,
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+        "reported_size_bytes": 63221984,
+        "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true",
+        "storage_kind": "git-lfs",
+        "xet_hash": null
+      },
+      "verification_status": "verified"
+    },
+    {
+      "asset_id": "piper_ru_config",
+      "digest_provenance": "project_measured_at_immutable_huggingface_revision",
+      "filename": "ru_RU-denis-medium.onnx.json",
+      "final_source_host": "huggingface.co",
+      "final_source_scheme": "https",
+      "kind": "piper_file",
+      "license_metadata_references": [
+        "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/ru/ru_RU/denis/medium/MODEL_CARD",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+      ],
+      "sha256": "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb",
+      "size_bytes": 6196,
+      "source_revision": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+      "source_url": "https://huggingface.co/rhasspy/piper-voices/resolve/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+      "structure_validation": {
+        "espeak_voice": "ru",
+        "num_speakers": 1,
+        "num_symbols": 256,
+        "phoneme_id_count": 166,
+        "role": "config",
+        "sample_rate": 22050,
+        "size_bytes": 6196,
+        "valid_json": true,
+        "voice": "ru_RU-denis-medium"
+      },
+      "upstream_digest": null,
+      "upstream_metadata": {
+        "download_redirect_chain": [
+          {
+            "from_host": "huggingface.co",
+            "from_scheme": "https",
+            "status": 307,
+            "to_host": "huggingface.co",
+            "to_scheme": "https"
+          }
+        ],
+        "git_blob_id": "59da8d82e1416c9b53095278419c410ad2ed324b",
+        "last_commit_sha": null,
+        "lfs_oid": null,
+        "lfs_sha256": null,
+        "lfs_size_bytes": null,
+        "raw_reported_size_bytes": 6196,
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+        "reported_size_bytes": 6196,
+        "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true",
+        "storage_kind": "git-blob",
+        "xet_hash": null
+      },
+      "verification_status": "verified"
+    },
+    {
+      "asset_id": "piper_ru_card",
+      "digest_provenance": "project_measured_at_immutable_huggingface_revision",
+      "filename": "ru_RU-denis-medium.MODEL_CARD",
+      "final_source_host": "huggingface.co",
+      "final_source_scheme": "https",
+      "kind": "piper_file",
+      "license_metadata_references": [
+        "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/ru/ru_RU/denis/medium/MODEL_CARD",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+      ],
+      "sha256": "917110d5056810771fd3daea2644bbadf1341816b7631f2043b33be245903432",
+      "size_bytes": 418,
+      "source_revision": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+      "source_url": "https://huggingface.co/rhasspy/piper-voices/resolve/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/ru/ru_RU/denis/medium/MODEL_CARD",
+      "structure_validation": {
+        "base_model": "the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.",
+        "base_model_dataset_license": null,
+        "dataset_section": "## Dataset\n\n* URL: https://github.com/OHF-Voice/voice-datasets\n* License: CC0",
+        "direct_dataset_license": "CC0",
+        "required_attribution": null,
+        "required_headings_present": [
+          "Dataset",
+          "Training"
+        ],
+        "role": "card",
+        "size_bytes": 418,
+        "training_lineage": "## Training\n\nFinetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.",
+        "valid_utf8": true,
+        "voice": "ru_RU-denis-medium"
+      },
+      "upstream_digest": null,
+      "upstream_metadata": {
+        "download_redirect_chain": [
+          {
+            "from_host": "huggingface.co",
+            "from_scheme": "https",
+            "status": 307,
+            "to_host": "huggingface.co",
+            "to_scheme": "https"
+          }
+        ],
+        "git_blob_id": "a97e89d1da2fcbced2e4a42ac49a670a1c19c8a8",
+        "last_commit_sha": null,
+        "lfs_oid": null,
+        "lfs_sha256": null,
+        "lfs_size_bytes": null,
+        "raw_reported_size_bytes": 418,
+        "repo_path": "ru/ru_RU/denis/medium/MODEL_CARD",
+        "reported_size_bytes": 418,
+        "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true",
+        "storage_kind": "git-blob",
+        "xet_hash": null
+      },
+      "verification_status": "verified"
+    },
+    {
+      "asset_id": "piper_en_model",
+      "digest_provenance": "project_measured_sha256_compared_with_huggingface_lfs_metadata",
+      "filename": "en_US-joe-medium.onnx",
+      "final_source_host": "us.aws.cdn.hf.co",
+      "final_source_scheme": "https",
+      "kind": "piper_file",
+      "license_metadata_references": [
+        "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/en/en_US/joe/medium/MODEL_CARD",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+      ],
+      "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
+      "size_bytes": 63221984,
+      "source_revision": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+      "source_url": "https://huggingface.co/rhasspy/piper-voices/resolve/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/en/en_US/joe/medium/en_US-joe-medium.onnx",
+      "structure_validation": {
+        "model_parser_used": false,
+        "nonempty": true,
+        "note": "ONNX bytes are identity-checked; no model is loaded by this bootstrap helper.",
+        "role": "model",
+        "voice": "en_US-joe-medium"
+      },
+      "upstream_digest": {
+        "algorithm": "sha256",
+        "source": "Hugging Face Hub API LFS object metadata",
+        "value": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2"
+      },
+      "upstream_metadata": {
+        "download_redirect_chain": [
+          {
+            "from_host": "huggingface.co",
+            "from_scheme": "https",
+            "status": 302,
+            "to_host": "us.aws.cdn.hf.co",
+            "to_scheme": "https"
+          }
+        ],
+        "git_blob_id": "c76ff7ea7f1563cce0c9ae9f97fb5da902fb469f",
+        "last_commit_sha": null,
+        "lfs_oid": null,
+        "lfs_sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
+        "lfs_size_bytes": 63221984,
+        "raw_reported_size_bytes": 63221984,
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx",
+        "reported_size_bytes": 63221984,
+        "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true",
+        "storage_kind": "git-lfs",
+        "xet_hash": null
+      },
+      "verification_status": "verified"
+    },
+    {
+      "asset_id": "piper_en_config",
+      "digest_provenance": "project_measured_at_immutable_huggingface_revision",
+      "filename": "en_US-joe-medium.onnx.json",
+      "final_source_host": "huggingface.co",
+      "final_source_scheme": "https",
+      "kind": "piper_file",
+      "license_metadata_references": [
+        "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/en/en_US/joe/medium/MODEL_CARD",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+      ],
+      "sha256": "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56",
+      "size_bytes": 6284,
+      "source_revision": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+      "source_url": "https://huggingface.co/rhasspy/piper-voices/resolve/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+      "structure_validation": {
+        "espeak_voice": "en-us",
+        "num_speakers": 1,
+        "num_symbols": 256,
+        "phoneme_id_count": 166,
+        "role": "config",
+        "sample_rate": 22050,
+        "size_bytes": 6284,
+        "valid_json": true,
+        "voice": "en_US-joe-medium"
+      },
+      "upstream_digest": null,
+      "upstream_metadata": {
+        "download_redirect_chain": [
+          {
+            "from_host": "huggingface.co",
+            "from_scheme": "https",
+            "status": 307,
+            "to_host": "huggingface.co",
+            "to_scheme": "https"
+          }
+        ],
+        "git_blob_id": "90f6ac5044e52f9353bb80d0dd61839b89d89d26",
+        "last_commit_sha": null,
+        "lfs_oid": null,
+        "lfs_sha256": null,
+        "lfs_size_bytes": null,
+        "raw_reported_size_bytes": 6284,
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+        "reported_size_bytes": 6284,
+        "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true",
+        "storage_kind": "git-blob",
+        "xet_hash": null
+      },
+      "verification_status": "verified"
+    },
+    {
+      "asset_id": "piper_en_card",
+      "digest_provenance": "project_measured_at_immutable_huggingface_revision",
+      "filename": "en_US-joe-medium.MODEL_CARD",
+      "final_source_host": "huggingface.co",
+      "final_source_scheme": "https",
+      "kind": "piper_file",
+      "license_metadata_references": [
+        "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/en/en_US/joe/medium/MODEL_CARD",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+        "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+      ],
+      "sha256": "4b319248135916e8f5433ce7a9fe5271026b05cb598bab05807b22cb17fd129b",
+      "size_bytes": 423,
+      "source_revision": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+      "source_url": "https://huggingface.co/rhasspy/piper-voices/resolve/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/en/en_US/joe/medium/MODEL_CARD",
+      "structure_validation": {
+        "base_model": "the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.",
+        "base_model_dataset_license": null,
+        "dataset_section": "## Dataset\n\n* URL: https://github.com/OHF-Voice/voice-datasets\n* License: CC0",
+        "direct_dataset_license": "CC0",
+        "required_attribution": null,
+        "required_headings_present": [
+          "Dataset",
+          "Training"
+        ],
+        "role": "card",
+        "size_bytes": 423,
+        "training_lineage": "## Training\n\nFinetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.",
+        "valid_utf8": true,
+        "voice": "en_US-joe-medium"
+      },
+      "upstream_digest": null,
+      "upstream_metadata": {
+        "download_redirect_chain": [
+          {
+            "from_host": "huggingface.co",
+            "from_scheme": "https",
+            "status": 307,
+            "to_host": "huggingface.co",
+            "to_scheme": "https"
+          }
+        ],
+        "git_blob_id": "d6c9dc095927749342e44c7f5cf99432ff91a3d9",
+        "last_commit_sha": null,
+        "lfs_oid": null,
+        "lfs_sha256": null,
+        "lfs_size_bytes": null,
+        "raw_reported_size_bytes": 423,
+        "repo_path": "en/en_US/joe/medium/MODEL_CARD",
+        "reported_size_bytes": 423,
+        "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true",
+        "storage_kind": "git-blob",
+        "xet_hash": null
+      },
+      "verification_status": "verified"
+    }
+  ],
+  "connectivity_metadata": {
+    "piper_api": {
+      "head_api_final_host": "huggingface.co",
+      "head_api_final_scheme": "https",
+      "head_api_redirect_chain": [],
+      "head_api_status": 200,
+      "head_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices?blobs=true&files_metadata=true",
+      "revision_api_final_host": "huggingface.co",
+      "revision_api_final_scheme": "https",
+      "revision_api_redirect_chain": [],
+      "revision_api_status": 200,
+      "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true"
+    },
+    "piper_voice_documentation_reference": "https://github.com/OHF-Voice/piper1-gpl/blob/f1c573e11bb793b33ad027496fb7868b992685d7/docs/VOICES.md",
+    "vosk_live_catalog": {
+      "archive_checks": {
+        "vosk_en_archive": {
+          "final_host": "alphacephei.com",
+          "final_scheme": "https",
+          "reachable": true,
+          "redirect_chain": [],
+          "status": 200
+        },
+        "vosk_ru_archive": {
+          "final_host": "alphacephei.com",
+          "final_scheme": "https",
+          "reachable": true,
+          "redirect_chain": [],
+          "status": 200
+        }
+      },
+      "final_host": "alphacephei.com",
+      "final_scheme": "https",
+      "reachable": true,
+      "redirect_chain": [],
+      "selected_rows": {
+        "vosk_en_archive": "vosk-model-small-en-us-0.15 40M 9.85 (librispeech test-clean) 10.38 (tedlium) Lightweight wideband model for Android and RPi Apache 2.0",
+        "vosk_ru_archive": "vosk-model-small-ru-0.22 45M 22.71 (openstt audiobooks) 31.97 (openstt youtube) 29.89 (sova devices) 11.79 (golos crowd) Lightweight wideband model for Android/iOS and RPi Apache 2.0"
+      },
+      "status": 200
+    },
+    "vosk_pinned_catalog": {
+      "catalog_retrieved_from_live_host": true,
+      "catalog_url": "https://alphacephei.com/vosk/models",
+      "file_blob_sha": "0168a44f07b2e9cac6cec6553befc2f27a9863e3",
+      "final_host": "api.github.com",
+      "final_scheme": "https",
+      "redirect_chain": [],
+      "revision": "f10f63bc6d751cf5c4198a7dc88515f40f2d7020",
+      "snapshot_url": "https://github.com/alphacep/vosk-space/blob/f10f63bc6d751cf5c4198a7dc88515f40f2d7020/models.md",
+      "status": 200,
+      "url": "https://api.github.com/repos/alphacep/vosk-space/contents/models.md?ref=f10f63bc6d751cf5c4198a7dc88515f40f2d7020"
+    }
+  },
+  "licensing_review": {
+    "engine_license_note": "The Piper engine license is separate from voice/data/model rights.",
+    "engine_license_reference": "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+    "known_upstream_guidance": [
+      {
+        "note": "The pinned Piper commercial-use guidance lists this rdh-based medium voice with a CC0 dataset; verify the exact-revision MODEL_CARD and training line before any redistribution decision.",
+        "reference": "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md",
+        "voice": "ru_RU-denis-medium"
+      },
+      {
+        "note": "The pinned Piper commercial-use guidance lists this rdh-based medium voice with a CC0 dataset; verify the exact-revision MODEL_CARD and training line before any redistribution decision.",
+        "reference": "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md",
+        "voice": "en_US-joe-medium"
+      }
+    ],
+    "release_distribution_approved": false,
+    "voices": [
+      {
+        "base_model": "the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.",
+        "base_model_dataset_license": null,
+        "dataset": "## Dataset\n\n* URL: https://github.com/OHF-Voice/voice-datasets\n* License: CC0",
+        "direct_dataset_license": "CC0",
+        "distribution_approved": false,
+        "guidance_references": [
+          "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+          "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+        ],
+        "model_asset_id": "piper_ru_model",
+        "model_card_asset_id": "piper_ru_card",
+        "model_card_path": "ru/ru_RU/denis/medium/MODEL_CARD",
+        "model_card_sha256": "917110d5056810771fd3daea2644bbadf1341816b7631f2043b33be245903432",
+        "model_card_source_url": "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/ru/ru_RU/denis/medium/MODEL_CARD",
+        "redistribution_status": "requires_maintainer_review",
+        "repository_commit": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+        "required_attribution": null,
+        "review_notes": "No redistribution approval is inferred from hashes or the engine license. Review the exact card, all base-model cards, dataset terms, training lineage, attribution and applicable distribution conditions before packaging.",
+        "training_lineage": "## Training\n\nFinetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.",
+        "voice": "ru_RU-denis-medium"
+      },
+      {
+        "base_model": "the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.",
+        "base_model_dataset_license": null,
+        "dataset": "## Dataset\n\n* URL: https://github.com/OHF-Voice/voice-datasets\n* License: CC0",
+        "direct_dataset_license": "CC0",
+        "distribution_approved": false,
+        "guidance_references": [
+          "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/LICENSING.md",
+          "https://github.com/OHF-Voice/piper1-gpl/blob/31c3011967fe18501621032937acdcd6bd358438/docs/COMMERCIAL_USE.md"
+        ],
+        "model_asset_id": "piper_en_model",
+        "model_card_asset_id": "piper_en_card",
+        "model_card_path": "en/en_US/joe/medium/MODEL_CARD",
+        "model_card_sha256": "4b319248135916e8f5433ce7a9fe5271026b05cb598bab05807b22cb17fd129b",
+        "model_card_source_url": "https://huggingface.co/rhasspy/piper-voices/blob/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f/en/en_US/joe/medium/MODEL_CARD",
+        "redistribution_status": "requires_maintainer_review",
+        "repository_commit": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+        "required_attribution": null,
+        "review_notes": "No redistribution approval is inferred from hashes or the engine license. Review the exact card, all base-model cards, dataset terms, training lineage, attribution and applicable distribution conditions before packaging.",
+        "training_lineage": "## Training\n\nFinetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.",
+        "voice": "en_US-joe-medium"
+      }
+    ]
+  },
+  "limitations": [
+    "The JSON report is unsigned; offline verification checks its consistency against the raw files but does not authenticate its author or source-server history.",
+    "A project-owned Vosk digest based on two matching canonical downloads is not a publisher signature.",
+    "Hugging Face Xet hashes and Git blob IDs are recorded as supplied but are not treated as SHA-256 unless the API explicitly supplies an LFS SHA-256 object ID.",
+    "Piper redistribution approval is false for both voices. Exact cards are preserved, but base-model licensing and the complete training chain require maintainer review.",
+    "The tool does not update assets.lock.json, populate the project assets directory, or approve redistribution.",
+    "At least one Piper file had no upstream SHA-256 object metadata; its recorded SHA-256 is a project measurement at the immutable revision.",
+    "No publisher SHA-256 was observed in the checked catalogue rows or archive response metadata for at least one Vosk archive; this is a bounded-source finding, not proof that no publisher checksum exists elsewhere."
+  ],
+  "piper_revision": {
+    "all_six_paths_present_at_same_revision": true,
+    "commit_sha": "614fc090ceb399b07c52e6c9e4c8cc6523a44b9f",
+    "files": [
+      {
+        "asset_id": "piper_ru_model",
+        "git_blob_id": "e8ab2c702a0bddc7e583fa1c95104de2b2a9dc2f",
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+        "sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+        "size_bytes": 63221984,
+        "storage_kind": "git-lfs",
+        "upstream_sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+        "upstream_size_bytes": 63221984,
+        "xet_hash": null
+      },
+      {
+        "asset_id": "piper_ru_config",
+        "git_blob_id": "59da8d82e1416c9b53095278419c410ad2ed324b",
+        "repo_path": "ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+        "sha256": "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb",
+        "size_bytes": 6196,
+        "storage_kind": "git-blob",
+        "upstream_sha256": null,
+        "upstream_size_bytes": 6196,
+        "xet_hash": null
+      },
+      {
+        "asset_id": "piper_ru_card",
+        "git_blob_id": "a97e89d1da2fcbced2e4a42ac49a670a1c19c8a8",
+        "repo_path": "ru/ru_RU/denis/medium/MODEL_CARD",
+        "sha256": "917110d5056810771fd3daea2644bbadf1341816b7631f2043b33be245903432",
+        "size_bytes": 418,
+        "storage_kind": "git-blob",
+        "upstream_sha256": null,
+        "upstream_size_bytes": 418,
+        "xet_hash": null
+      },
+      {
+        "asset_id": "piper_en_model",
+        "git_blob_id": "c76ff7ea7f1563cce0c9ae9f97fb5da902fb469f",
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx",
+        "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
+        "size_bytes": 63221984,
+        "storage_kind": "git-lfs",
+        "upstream_sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
+        "upstream_size_bytes": 63221984,
+        "xet_hash": null
+      },
+      {
+        "asset_id": "piper_en_config",
+        "git_blob_id": "90f6ac5044e52f9353bb80d0dd61839b89d89d26",
+        "repo_path": "en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+        "sha256": "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56",
+        "size_bytes": 6284,
+        "storage_kind": "git-blob",
+        "upstream_sha256": null,
+        "upstream_size_bytes": 6284,
+        "xet_hash": null
+      },
+      {
+        "asset_id": "piper_en_card",
+        "git_blob_id": "d6c9dc095927749342e44c7f5cf99432ff91a3d9",
+        "repo_path": "en/en_US/joe/medium/MODEL_CARD",
+        "sha256": "4b319248135916e8f5433ce7a9fe5271026b05cb598bab05807b22cb17fd129b",
+        "size_bytes": 423,
+        "storage_kind": "git-blob",
+        "upstream_sha256": null,
+        "upstream_size_bytes": 423,
+        "xet_hash": null
+      }
+    ],
+    "head_api_final_host": "huggingface.co",
+    "head_api_status": 200,
+    "head_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices?blobs=true&files_metadata=true",
+    "repository": "https://huggingface.co/rhasspy/piper-voices",
+    "revision_api_final_host": "huggingface.co",
+    "revision_api_status": 200,
+    "revision_api_url": "https://huggingface.co/api/models/rhasspy/piper-voices/revision/614fc090ceb399b07c52e6c9e4c8cc6523a44b9f?blobs=true&files_metadata=true"
+  },
+  "repository": "https://github.com/animesao/jarvis",
+  "schema_version": 2,
+  "tool_version": "1.1",
+  "vosk_download_pairs": [
+    {
+      "asset_id": "vosk_ru_archive",
+      "comparison": "independent HTTPS transfers; copy one was deleted before copy two began",
+      "identical_size_and_sha256": true,
+      "transfers": [
+        {
+          "download_number": 1,
+          "final_host": "alphacephei.com",
+          "final_scheme": "https",
+          "publisher_header_sha256": null,
+          "redirect_chain": [],
+          "sha256": "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4",
+          "size_bytes": 46236750,
+          "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+        },
+        {
+          "download_number": 2,
+          "final_host": "alphacephei.com",
+          "final_scheme": "https",
+          "publisher_header_sha256": null,
+          "redirect_chain": [],
+          "sha256": "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4",
+          "size_bytes": 46236750,
+          "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+        }
+      ]
+    },
+    {
+      "asset_id": "vosk_en_archive",
+      "comparison": "independent HTTPS transfers; copy one was deleted before copy two began",
+      "identical_size_and_sha256": true,
+      "transfers": [
+        {
+          "download_number": 1,
+          "final_host": "alphacephei.com",
+          "final_scheme": "https",
+          "publisher_header_sha256": null,
+          "redirect_chain": [],
+          "sha256": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+          "size_bytes": 41205931,
+          "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+        },
+        {
+          "download_number": 2,
+          "final_host": "alphacephei.com",
+          "final_scheme": "https",
+          "publisher_header_sha256": null,
+          "redirect_chain": [],
+          "sha256": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+          "size_bytes": 41205931,
+          "source_url": "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+        }
+      ]
+    }
+  ]
+}
