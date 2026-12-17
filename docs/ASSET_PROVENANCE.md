@@ -120,8 +120,9 @@ claim their redistribution is approved.
   remain unapproved. `setup_assets.py` refuses retrieval/verification while the
   lock is blocked; even a later active lock will not grant redistribution
   rights or bypass the separate release approval gate.
-- The Release installers workflow calls `require_distribution_approval()` on
-  both platforms before fetching voice payloads. That gate requires an active
+- The Release installers workflow calls `require_distribution_approval()` in
+  a shared preflight before either platform installs dependencies or fetches
+  voice payloads. That gate requires an active
   lock and explicit approved review records for both Piper voices and Vosk; the
   desktop build repeats it. The current blocked lock and pending decisions both
   fail closed.
