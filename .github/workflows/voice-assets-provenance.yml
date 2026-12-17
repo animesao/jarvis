@@ -46,13 +46,17 @@ jobs:
           HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
           GIT_TERMINAL_PROMPT: "0"
           BOOTSTRAP_OUTPUT: ${{ runner.temp }}/voice-assets-bootstrap
-        run: python tools/bootstrap_voice_assets.py --download --output "$BOOTSTRAP_OUTPUT"
+          BOOTSTRAP_LOG: ${{ runner.temp }}/voice-assets-bootstrap.log
+        run: |
+          set -o pipefail
+          python tools/bootstrap_voice_assets.py --download --output "$BOOTSTRAP_OUTPUT" 2>&1 | tee "$BOOTSTRAP_LOG"
 
       - name: Summarize verified identities and exact Piper card findings
         if: always()
         shell: bash
         env:
           BOOTSTRAP_REPORT: ${{ runner.temp }}/voice-assets-bootstrap/bootstrap-report.json
+          BOOTSTRAP_LOG: ${{ runner.temp }}/voice-assets-bootstrap.log
         run: |
           python3 - <<'PY'
           import html
@@ -64,9 +68,21 @@ jobs:
           report_path = Path(os.environ["BOOTSTRAP_REPORT"])
           summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
           if not report_path.is_file():
-              message = "Official asset acquisition did not produce a verified report; inspect the preceding step."
-              summary_path.write_text("## Voice asset provenance capture\n\n" + message + "\n", encoding="utf-8")
-              print(f"::error title=Voice asset provenance::{message}")
+              log_path = Path(os.environ["BOOTSTRAP_LOG"])
+              safe_error = "Official asset acquisition did not produce a verified report."
+              if log_path.is_file():
+                  lines_in_log = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                  for line in reversed(lines_in_log):
+                      if line.startswith("Voice asset bootstrap failed: "):
+                          safe_error = line[:1000]
+                          break
+              escaped_error = (safe_error.replace("%", "%25").replace("\r", "%0D")
+                               .replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C"))
+              summary_path.write_text(
+                  "## Voice asset provenance capture\n\n" + html.escape(safe_error, quote=True) + "\n",
+                  encoding="utf-8",
+              )
+              print(f"::error title=Voice asset provenance::{escaped_error}")
               raise SystemExit(0)
 
           report = json.loads(report_path.read_text(encoding="utf-8"))
