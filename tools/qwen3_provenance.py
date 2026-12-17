@@ -565,7 +565,7 @@ def validate_raw_metadata_is_public(payload: Any) -> None:
                 value,
             ):
                 raise ProvenanceError(f"raw Hub metadata contains credential-like data at {path}")
-            for candidate in re.findall(r"https?://[^\s\"'<>]+", value):
+            for candidate in re.findall(r"(?i)https?://[^\s\"'<>]+", value):
                 candidate = candidate.rstrip(".,;)")
                 parts = urlsplit(candidate)
                 query_keys = {
