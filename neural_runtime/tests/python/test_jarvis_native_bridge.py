@@ -116,6 +116,7 @@ class NativeBridgeTests(unittest.TestCase):
         self.assertTrue(capabilities["chat_template_rendering"])
         self.assertTrue(capabilities["text_generation_api"])
         self.assertTrue(capabilities["text_streaming_api"])
+        self.assertTrue(capabilities["text_stop_sequences"])
         self.assertFalse(capabilities["text_generation"])
         self.assertFalse(capabilities["tokenizer_assets_provenance_verified"])
         self.assertFalse(capabilities["official_qwen3_0_6b_checkpoint_validated"])
@@ -230,6 +231,33 @@ class NativeBridgeTests(unittest.TestCase):
         self.assertEqual(final_status["context_used"], 8)
         self.assertFalse(self.runtime.status["text_generation_ready"])
         self.assertEqual(self.runtime.status["active_text_generations"], 0)
+
+        stopped = model.begin_text_generation(
+            tokenizer, "!", 100, stop_sequences=("!!",)
+        )
+        self.assertEqual(list(stopped), [])
+        self.assertEqual(stopped.status["state"], "completed")
+        self.assertEqual(stopped.status["stop_reason"], "stop_sequence")
+        self.assertEqual(stopped.status["generated_token_count"], 2)
+        self.assertFalse(stopped.status["cancellation_requested"])
+        self.assertEqual(self.runtime.status["active_generations"], 0)
+        self.assertEqual(self.runtime.status["active_text_generations"], 0)
+
+        incomplete_stop = model.begin_text_generation(
+            tokenizer, "!", 100, stop_sequences=("!!!!!!!!!",)
+        )
+        self.assertEqual(list(incomplete_stop), ["!"] * 7)
+        self.assertEqual(incomplete_stop.status["state"], "partial")
+        self.assertEqual(incomplete_stop.status["stop_reason"], "context_exhausted")
+
+        with self.assertRaises(ValueError):
+            model.begin_text_generation(tokenizer, "!", 1, stop_sequences=("",))
+        with self.assertRaises(TypeError):
+            model.begin_text_generation(tokenizer, "!", 1, stop_sequences="END")
+        with self.assertRaises(ValueError):
+            model.begin_text_generation(
+                tokenizer, "!", 1, stop_sequences=("bad\x00stop",)
+            )
 
         empty = model.begin_text_generation(tokenizer, "!", 0)
         self.assertEqual(list(empty), [])

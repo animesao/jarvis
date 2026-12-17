@@ -10,6 +10,7 @@
 #include "jarvis/tokenizer/tokenizer_error.h"
 #include "jarvis/tokenizer/unicode.h"
 #include "jarvis/tensor/tensor.h"
+#include "stop_sequence_filter.h"
 
 #include <algorithm>
 #include <atomic>
@@ -72,7 +73,7 @@ struct runtime_state final {
 
 constexpr std::size_t kMaximumModelPathBytes = 32U * 1024U;
 constexpr std::string_view kCapabilitiesJson =
-    R"json({"runtime_abi_version":1,"inference_api_version":1,"model_format":"Qwen3 config.json plus single-file or sharded Safetensors","token_id_type":"uint32","logits_type":"float32","model_loading":true,"token_id_forward":true,"independent_session_kv_cache":true,"session_reset":true,"greedy_generation":true,"token_id_streaming":true,"generation_cancellation":true,"session_operations_serialized":true,"generation_poll_operations_serialized":true,"generation_cancel_thread_safe":true,"concurrent_independent_sessions":true,"sampling":false,"tokenizer_integration":true,"tokenizer_assets_verified_at_load":true,"tokenizer_assets_provenance_verified":false,"chat_template_rendering":true,"stateful_text_decoding":true,"text_generation_api":true,"text_streaming_api":true,"text_generation":false,"official_qwen3_0_6b_checkpoint_validated":false})json";
+    R"json({"runtime_abi_version":1,"inference_api_version":1,"model_format":"Qwen3 config.json plus single-file or sharded Safetensors","token_id_type":"uint32","logits_type":"float32","model_loading":true,"token_id_forward":true,"independent_session_kv_cache":true,"session_reset":true,"greedy_generation":true,"token_id_streaming":true,"generation_cancellation":true,"session_operations_serialized":true,"generation_poll_operations_serialized":true,"generation_cancel_thread_safe":true,"concurrent_independent_sessions":true,"sampling":false,"tokenizer_integration":true,"tokenizer_assets_verified_at_load":true,"tokenizer_assets_provenance_verified":false,"chat_template_rendering":true,"stateful_text_decoding":true,"text_generation_api":true,"text_streaming_api":true,"text_stop_sequences":true,"text_generation":false,"official_qwen3_0_6b_checkpoint_validated":false})json";
 
 void set_error(const std::shared_ptr<runtime_state> &state,
                const std::string_view message,
@@ -408,6 +409,52 @@ jarvis_status_code parse_chat_options(
     return JARVIS_STATUS_OK;
 }
 
+constexpr std::size_t kMaximumStopSequenceCount = 16U;
+constexpr std::size_t kMaximumStopSequenceBytes = 1024U;
+constexpr std::size_t kMaximumTotalStopSequenceBytes = 16U * 1024U;
+
+jarvis_status_code parse_text_generation_options(
+    const jarvis_text_generation_options *options,
+    std::vector<std::string> &stop_sequences) {
+    if (options == nullptr) {
+        return JARVIS_STATUS_OK;
+    }
+    if (options->struct_size < sizeof(jarvis_text_generation_options)) {
+        return JARVIS_STATUS_INVALID_ARGUMENT;
+    }
+    if (options->api_version != JARVIS_INFERENCE_API_VERSION) {
+        return JARVIS_STATUS_ABI_MISMATCH;
+    }
+    if (options->stop_sequence_count > kMaximumStopSequenceCount ||
+        (options->stop_sequence_count != 0U && options->stop_sequences == nullptr)) {
+        return JARVIS_STATUS_INVALID_ARGUMENT;
+    }
+
+    std::size_t total_bytes = 0U;
+    stop_sequences.reserve(options->stop_sequence_count);
+    for (std::size_t index = 0U; index < options->stop_sequence_count; ++index) {
+        const jarvis_utf8_span &span = options->stop_sequences[index];
+        if (span.data == nullptr || span.bytes == 0U ||
+            span.bytes > kMaximumStopSequenceBytes ||
+            span.bytes > kMaximumTotalStopSequenceBytes - total_bytes) {
+            return JARVIS_STATUS_INVALID_ARGUMENT;
+        }
+        const std::string_view value(span.data, span.bytes);
+        if (!jarvis::tokenizer::unicode::is_valid_utf8(value)) {
+            return JARVIS_STATUS_INVALID_UTF8;
+        }
+        if (value.find('\0') != std::string_view::npos) {
+            return JARVIS_STATUS_INVALID_ARGUMENT;
+        }
+        total_bytes += span.bytes;
+        if (std::find(stop_sequences.begin(), stop_sequences.end(), value) ==
+            stop_sequences.end()) {
+            stop_sequences.emplace_back(value);
+        }
+    }
+    return JARVIS_STATUS_OK;
+}
+
 } // namespace
 
 struct jarvis_runtime final {
@@ -508,11 +555,13 @@ struct jarvis_text_generation final {
         const std::size_t context_limit_value,
         const std::uint32_t eos_value,
         const std::uint32_t initial_state,
-        const std::uint32_t initial_reason)
+        const std::uint32_t initial_reason,
+        std::vector<std::string> stop_sequence_values)
         : runtime(std::move(runtime_state_value)), model(std::move(model_state_value)),
           tokenizer(std::move(tokenizer_state_value)),
           generation(std::move(generation_value)),
-          decoder(tokenizer->implementation, true), prompt_token_count(prompt_count),
+          decoder(tokenizer->implementation, true),
+          stop_filter(std::move(stop_sequence_values)), prompt_token_count(prompt_count),
           requested_max_new_tokens(requested_max),
           effective_max_new_tokens(effective_max), context_limit(context_limit_value),
           eos_token_id(eos_value), state(initial_state), stop_reason(initial_reason) {
@@ -547,9 +596,15 @@ struct jarvis_text_generation final {
 
     void flush_decoder() {
         if (!decoder_finished) {
-            pending_text.append(decoder.finish());
+            const std::string tail = decoder.finish();
+            const jarvis::api::StopSequenceAppendResult result = stop_filter.append(tail);
+            pending_text.append(result.text);
+            if (result.matched) {
+                stop_sequence_matched = true;
+            }
             decoder_finished = true;
         }
+        pending_text.append(stop_filter.finish());
     }
 
     std::shared_ptr<runtime_state> runtime;
@@ -557,6 +612,7 @@ struct jarvis_text_generation final {
     std::shared_ptr<tokenizer_state> tokenizer;
     std::unique_ptr<jarvis_generation> generation;
     jarvis::tokenizer::Qwen3IncrementalDecoder decoder;
+    jarvis::api::StopSequenceFilter stop_filter;
     std::mutex operation_mutex;
     std::string pending_text;
     std::size_t prompt_token_count{0U};
@@ -568,6 +624,7 @@ struct jarvis_text_generation final {
     std::uint32_t stop_reason{JARVIS_TEXT_STOP_NONE};
     std::uint32_t error_code{JARVIS_STATUS_OK};
     bool decoder_finished{false};
+    bool stop_sequence_matched{false};
     bool active_counted{false};
 };
 
@@ -578,14 +635,36 @@ bool text_generation_is_active(const jarvis_text_generation &generation) noexcep
            generation.state == JARVIS_TEXT_GENERATION_RUNNING;
 }
 
+void discard_token_generation_after_stop(jarvis_generation &generation) {
+    std::lock_guard<std::mutex> operation_lock(generation.operation_mutex);
+    const auto state = generation.generator.state();
+    if (state == jarvis::model::Qwen3GenerationState::Ready ||
+        state == jarvis::model::Qwen3GenerationState::Running) {
+        generation.cancellation_requested.store(true, std::memory_order_release);
+        std::size_t discarded_token = 0U;
+        (void)generation.generator.next_token(
+            discarded_token, generation.cancellation_requested);
+    }
+    generation.synchronize_activity_count();
+}
+
 void terminate_text_generation(jarvis_text_generation &generation,
-                               const std::uint32_t state,
-                               const std::uint32_t reason,
-                               const std::uint32_t error_code) {
+                               const std::uint32_t requested_state,
+                               const std::uint32_t requested_reason,
+                               const std::uint32_t requested_error_code) {
     generation.flush_decoder();
-    generation.state = state;
-    generation.stop_reason = reason;
-    generation.error_code = error_code;
+    const bool completed =
+        requested_state == JARVIS_TEXT_GENERATION_COMPLETED &&
+        generation.stop_sequence_matched;
+    generation.state = completed
+        ? static_cast<std::uint32_t>(JARVIS_TEXT_GENERATION_COMPLETED)
+        : requested_state;
+    generation.stop_reason = completed
+        ? static_cast<std::uint32_t>(JARVIS_TEXT_STOP_SEQUENCE)
+        : requested_reason;
+    generation.error_code = completed
+        ? static_cast<std::uint32_t>(JARVIS_STATUS_OK)
+        : requested_error_code;
     generation.synchronize_activity_count();
 }
 
@@ -1436,10 +1515,12 @@ jarvis_status_code jarvis_generation_get_status(jarvis_generation *generation,
 
 void jarvis_generation_destroy(jarvis_generation *generation) { delete generation; }
 
-jarvis_status_code jarvis_text_generation_create(
+jarvis_status_code jarvis_text_generation_create_with_options(
     jarvis_model *model, jarvis_tokenizer *tokenizer,
     const char *prompt_utf8, const size_t prompt_bytes,
-    const size_t max_new_tokens, jarvis_text_generation **out_generation) {
+    const size_t max_new_tokens,
+    const jarvis_text_generation_options *options,
+    jarvis_text_generation **out_generation) {
     if (out_generation == nullptr) {
         return model == nullptr ? JARVIS_STATUS_INVALID_ARGUMENT
                                 : fail(model->runtime, JARVIS_STATUS_INVALID_ARGUMENT,
@@ -1468,6 +1549,17 @@ jarvis_status_code jarvis_text_generation_create(
     }
 
     try {
+        std::vector<std::string> stop_sequences;
+        const jarvis_status_code options_status =
+            parse_text_generation_options(options, stop_sequences);
+        if (options_status != JARVIS_STATUS_OK) {
+            const std::string_view message = options_status == JARVIS_STATUS_INVALID_UTF8
+                ? "text-generation stop sequence is not valid UTF-8"
+                : options_status == JARVIS_STATUS_ABI_MISMATCH
+                    ? "unsupported inference API version in text-generation options"
+                    : "text-generation stop-sequence options are invalid";
+            return fail(model->runtime, options_status, message);
+        }
         const auto &native_tokenizer = tokenizer->implementation->implementation;
         const auto &model_config = model->implementation->implementation.config();
         if (native_tokenizer.vocab_size() > model_config.vocab_size) {
@@ -1527,7 +1619,7 @@ jarvis_status_code jarvis_text_generation_create(
             model->runtime, model->implementation, tokenizer->implementation,
             std::move(token_generation), encoded.size(), max_new_tokens, effective_max,
             context_limit, tokenizer->implementation->eos_token_id,
-            initial_state, initial_reason);
+            initial_state, initial_reason, std::move(stop_sequences));
         return JARVIS_STATUS_OK;
     } catch (const std::bad_alloc &) {
         return fail(model->runtime, JARVIS_STATUS_OUT_OF_MEMORY,
@@ -1550,6 +1642,15 @@ jarvis_status_code jarvis_text_generation_create(
         return fail(model->runtime, JARVIS_STATUS_INTERNAL_ERROR,
                     "unknown error while creating native text generation");
     }
+}
+
+jarvis_status_code jarvis_text_generation_create(
+    jarvis_model *model, jarvis_tokenizer *tokenizer,
+    const char *prompt_utf8, const size_t prompt_bytes,
+    const size_t max_new_tokens, jarvis_text_generation **out_generation) {
+    return jarvis_text_generation_create_with_options(
+        model, tokenizer, prompt_utf8, prompt_bytes, max_new_tokens, nullptr,
+        out_generation);
 }
 
 jarvis_status_code jarvis_text_generation_next(
@@ -1601,7 +1702,18 @@ jarvis_status_code jarvis_text_generation_next(
                     break;
                 }
                 try {
-                    generation->pending_text.append(generation->decoder.push(token_id));
+                    const std::string decoded = generation->decoder.push(token_id);
+                    const jarvis::api::StopSequenceAppendResult filtered =
+                        generation->stop_filter.append(decoded);
+                    generation->pending_text.append(filtered.text);
+                    if (filtered.matched) {
+                        generation->stop_sequence_matched = true;
+                        discard_token_generation_after_stop(*generation->generation);
+                        terminate_text_generation(*generation,
+                            JARVIS_TEXT_GENERATION_COMPLETED,
+                            JARVIS_TEXT_STOP_SEQUENCE, JARVIS_STATUS_OK);
+                        break;
+                    }
                 } catch (const jarvis::tokenizer::TokenizerError &error) {
                     const jarvis_status_code error_status = tokenizer_error_status(error);
                     set_error(generation->runtime, error.what(),
@@ -1743,7 +1855,11 @@ jarvis_status_code jarvis_text_generation_get_status(
     status->api_version = JARVIS_INFERENCE_API_VERSION;
     status->state = generation->state;
     status->stop_reason = generation->stop_reason;
-    status->cancellation_requested = token_status.cancellation_requested;
+    status->cancellation_requested =
+        generation->stop_reason ==
+            static_cast<std::uint32_t>(JARVIS_TEXT_STOP_SEQUENCE)
+            ? 0U
+            : token_status.cancellation_requested;
     status->error_code = generation->error_code;
     status->generated_token_count = generated_count;
     status->requested_max_new_tokens = requested_max;

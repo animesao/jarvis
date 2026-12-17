@@ -3,10 +3,14 @@
 #include "jarvis/model/qwen3_transformer.h"
 #include "jarvis/tensor/ops.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <new>
+#include <random>
 #include <string>
 #include <utility>
 
@@ -80,6 +84,212 @@ std::size_t greedy_argmax(const Tensor &logits, const std::size_t batch, const s
     return best_token;
 }
 
+void validate_sampling_options(const Qwen3SamplingOptions &options) {
+    if (!std::isfinite(options.temperature) || options.temperature < 0.0) {
+        throw std::invalid_argument("sampling temperature must be finite and nonnegative");
+    }
+    if (!std::isfinite(options.top_p) || options.top_p <= 0.0 || options.top_p > 1.0) {
+        throw std::invalid_argument("sampling top_p must be finite and in (0, 1]");
+    }
+}
+
+std::uint64_t generated_seed() noexcept {
+    try {
+        std::random_device source;
+        const std::uint64_t high = static_cast<std::uint64_t>(source());
+        const std::uint64_t low = static_cast<std::uint64_t>(source());
+        return (high << 32U) ^ low;
+    } catch (...) {
+        static std::atomic<std::uint64_t> sequence{0U};
+        const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+        return static_cast<std::uint64_t>(now) ^
+               sequence.fetch_add(0x9e3779b97f4a7c15ULL, std::memory_order_relaxed);
+    }
+}
+
+std::uint64_t splitmix64_next(std::uint64_t &state) noexcept {
+    state += 0x9e3779b97f4a7c15ULL;
+    std::uint64_t value = state;
+    value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
+    value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
+    return value ^ (value >> 31U);
+}
+
+double next_random_unit(std::uint64_t &rng_state) noexcept {
+    return static_cast<double>(splitmix64_next(rng_state) >> 11U) *
+           (1.0 / 9007199254740992.0);
+}
+
+std::size_t sample_next_token(const Tensor &logits,
+                              const std::size_t sequence,
+                              const std::size_t vocabulary,
+                              const Qwen3SamplingOptions &options,
+                              std::uint64_t &rng_state) {
+    const std::size_t offset = (sequence - 1U) * vocabulary;
+    const double temperature = options.temperature;
+
+    // The common unfiltered path needs no vocabulary-sized temporary buffer.
+    // It uses bounded scans over the last-position logits instead.
+    if (options.top_k == 0U && options.top_p == 1.0) {
+        std::size_t positive_infinity_count = 0U;
+        double maximum_logit = -std::numeric_limits<double>::infinity();
+        for (std::size_t token = 0U; token < vocabulary; ++token) {
+            const double value = static_cast<double>(logits.get(offset + token));
+            if (std::isnan(value)) {
+                throw Qwen3ModelError("Qwen3 sampling encountered a NaN logit");
+            }
+            if (value == std::numeric_limits<double>::infinity()) {
+                ++positive_infinity_count;
+            } else if (std::isfinite(value)) {
+                maximum_logit = std::max(maximum_logit, value);
+            }
+        }
+        if (positive_infinity_count != 0U) {
+            std::size_t selected = static_cast<std::size_t>(
+                next_random_unit(rng_state) * static_cast<double>(positive_infinity_count));
+            for (std::size_t token = 0U; token < vocabulary; ++token) {
+                if (static_cast<double>(logits.get(offset + token)) ==
+                    std::numeric_limits<double>::infinity()) {
+                    if (selected == 0U) {
+                        return token;
+                    }
+                    --selected;
+                }
+            }
+            throw Qwen3ModelError("Qwen3 sampling lost a positive-infinity candidate");
+        }
+        if (maximum_logit == -std::numeric_limits<double>::infinity()) {
+            return static_cast<std::size_t>(
+                next_random_unit(rng_state) * static_cast<double>(vocabulary));
+        }
+
+        double total_weight = 0.0;
+        for (std::size_t token = 0U; token < vocabulary; ++token) {
+            const double value = static_cast<double>(logits.get(offset + token));
+            if (std::isfinite(value)) {
+                total_weight += std::exp((value - maximum_logit) / temperature);
+            }
+        }
+        if (!(total_weight > 0.0) || !std::isfinite(total_weight)) {
+            throw Qwen3ModelError("Qwen3 sampling softmax produced an invalid normalizer");
+        }
+        const double target = next_random_unit(rng_state) * total_weight;
+        double cumulative = 0.0;
+        std::size_t last_finite_token = 0U;
+        for (std::size_t token = 0U; token < vocabulary; ++token) {
+            const double value = static_cast<double>(logits.get(offset + token));
+            if (!std::isfinite(value)) {
+                continue;
+            }
+            last_finite_token = token;
+            cumulative += std::exp((value - maximum_logit) / temperature);
+            if (target < cumulative) {
+                return token;
+            }
+        }
+        return last_finite_token;
+    }
+
+    // Configured top-k/top-p filtering needs token ordering. Store compact IDs
+    // rather than duplicating the model's logits; supported Qwen3 vocabulary
+    // sizes are validated to fit within uint32_t.
+    std::vector<std::uint32_t> candidates;
+    candidates.reserve(vocabulary);
+    bool positive_infinity_seen = false;
+    bool finite_logit_seen = false;
+    for (std::size_t token = 0U; token < vocabulary; ++token) {
+        const double value = static_cast<double>(logits.get(offset + token));
+        if (std::isnan(value)) {
+            throw Qwen3ModelError("Qwen3 sampling encountered a NaN logit");
+        }
+        if (value == std::numeric_limits<double>::infinity()) {
+            if (!positive_infinity_seen) {
+                candidates.clear();
+                positive_infinity_seen = true;
+            }
+            candidates.push_back(static_cast<std::uint32_t>(token));
+        } else if (!positive_infinity_seen && std::isfinite(value)) {
+            finite_logit_seen = true;
+            candidates.push_back(static_cast<std::uint32_t>(token));
+        }
+    }
+    const bool uniform_candidates = positive_infinity_seen || !finite_logit_seen;
+    if (!positive_infinity_seen && !finite_logit_seen) {
+        candidates.resize(vocabulary);
+        for (std::size_t token = 0U; token < vocabulary; ++token) {
+            candidates[token] = static_cast<std::uint32_t>(token);
+        }
+    }
+
+    const auto candidate_logit = [&](const std::uint32_t token) {
+        return static_cast<double>(logits.get(offset + static_cast<std::size_t>(token)));
+    };
+    const auto descending_logit = [&](const std::uint32_t left,
+                                      const std::uint32_t right) {
+        const double left_logit = candidate_logit(left);
+        const double right_logit = candidate_logit(right);
+        if (left_logit != right_logit) {
+            return left_logit > right_logit;
+        }
+        return left < right;
+    };
+    const std::size_t top_k = std::min(options.top_k, candidates.size());
+    if (top_k != 0U && top_k < candidates.size()) {
+        std::partial_sort(candidates.begin(), candidates.begin() +
+            static_cast<std::ptrdiff_t>(top_k), candidates.end(), descending_logit);
+        candidates.resize(top_k);
+    } else if (options.top_p < 1.0) {
+        std::sort(candidates.begin(), candidates.end(), descending_logit);
+    }
+
+    double maximum_logit = -std::numeric_limits<double>::infinity();
+    if (!uniform_candidates) {
+        for (const std::uint32_t token : candidates) {
+            maximum_logit = std::max(maximum_logit, candidate_logit(token));
+        }
+    }
+    const auto candidate_weight = [&](const std::uint32_t token) {
+        if (uniform_candidates) {
+            return 1.0;
+        }
+        return std::exp((candidate_logit(token) - maximum_logit) / temperature);
+    };
+    double total_weight = 0.0;
+    for (const std::uint32_t token : candidates) {
+        total_weight += candidate_weight(token);
+    }
+    if (candidates.empty() || !(total_weight > 0.0) || !std::isfinite(total_weight)) {
+        throw Qwen3ModelError("Qwen3 sampling candidate set is empty or has no probability mass");
+    }
+
+    if (options.top_p < 1.0) {
+        const double threshold = total_weight * options.top_p;
+        double cumulative = 0.0;
+        std::size_t retained = 0U;
+        for (const std::uint32_t token : candidates) {
+            cumulative += candidate_weight(token);
+            ++retained;
+            if (cumulative >= threshold) {
+                break;
+            }
+        }
+        candidates.resize(retained);
+    }
+
+    total_weight = 0.0;
+    for (const std::uint32_t token : candidates) {
+        total_weight += candidate_weight(token);
+    }
+    const double target = next_random_unit(rng_state) * total_weight;
+    double cumulative = 0.0;
+    for (const std::uint32_t token : candidates) {
+        cumulative += candidate_weight(token);
+        if (target < cumulative) {
+            return static_cast<std::size_t>(token);
+        }
+    }
+    return static_cast<std::size_t>(candidates.back());
+}
 } // namespace
 
 Qwen3KVCache::Qwen3KVCache(const std::size_t batch_size, const std::size_t layer_count,
@@ -278,26 +488,46 @@ Qwen3GreedyGenerator Qwen3Model::create_greedy_generator(
     const std::size_t max_new_tokens,
     const std::optional<std::size_t> eos_token_id) const {
     try {
-        return Qwen3GreedyGenerator(*this, std::move(prompt_token_ids), max_new_tokens,
-                                    eos_token_id);
+        return Qwen3TokenGenerator(*this, std::move(prompt_token_ids), max_new_tokens,
+                                   eos_token_id, Qwen3SamplingOptions{});
     } catch (const std::bad_alloc &) {
         throw Qwen3ModelError(
             "could not allocate Qwen3 greedy generation state within the shared memory budget");
     }
 }
 
-Qwen3GreedyGenerator::Qwen3GreedyGenerator(
+Qwen3TokenGenerator Qwen3Model::create_generator(
+    std::vector<std::size_t> prompt_token_ids,
+    const std::size_t max_new_tokens,
+    const std::optional<std::size_t> eos_token_id,
+    const Qwen3SamplingOptions sampling) const {
+    validate_sampling_options(sampling);
+    try {
+        return Qwen3TokenGenerator(*this, std::move(prompt_token_ids), max_new_tokens,
+                                   eos_token_id, sampling);
+    } catch (const std::bad_alloc &) {
+        throw Qwen3ModelError(
+            "could not allocate Qwen3 generation state within the shared memory budget");
+    }
+}
+
+Qwen3TokenGenerator::Qwen3TokenGenerator(
     const Qwen3Model &model,
     std::vector<std::size_t> prompt_token_ids,
     const std::size_t max_new_tokens,
-    const std::optional<std::size_t> eos_token_id)
+    const std::optional<std::size_t> eos_token_id,
+    const Qwen3SamplingOptions sampling)
     : model_(&model), cache_(model.create_cache(1U)),
       prompt_token_ids_(std::move(prompt_token_ids)), eos_token_id_(eos_token_id),
+      sampling_(sampling),
+      rng_state_(sampling_.temperature == 0.0
+                     ? 0U
+                     : (sampling_.seed ? *sampling_.seed : generated_seed())),
       max_new_tokens_(max_new_tokens), prompt_token_count_(prompt_token_ids_.size()),
       context_limit_(model.config().max_position_embeddings) {
     const Qwen3Config &model_config = model.config();
     if (prompt_token_ids_.empty()) {
-        throw std::invalid_argument("Qwen3 greedy generation requires a nonempty prompt");
+        throw std::invalid_argument("Qwen3 generation requires a nonempty prompt");
     }
     if (prompt_token_ids_.size() > context_limit_) {
         throw std::out_of_range("Qwen3 prompt exceeds max_position_embeddings");
@@ -319,7 +549,7 @@ Qwen3GreedyGenerator::Qwen3GreedyGenerator(
     }
 }
 
-bool Qwen3GreedyGenerator::next_token(
+bool Qwen3TokenGenerator::next_token(
     std::size_t &token_id,
     const std::atomic_bool &cancellation_requested) {
     if (state_ == Qwen3GenerationState::Completed ||
@@ -349,7 +579,11 @@ bool Qwen3GreedyGenerator::next_token(
             return false;
         }
         const std::size_t next =
-            greedy_argmax(logits_, 0U, logits_.shape()[1], model_->config().vocab_size);
+            sampling_.temperature == 0.0
+                ? greedy_argmax(logits_, 0U, logits_.shape()[1],
+                                model_->config().vocab_size)
+                : sample_next_token(logits_, logits_.shape()[1],
+                                    model_->config().vocab_size, sampling_, rng_state_);
         if (cancellation_requested.load(std::memory_order_acquire)) {
             finish(Qwen3GenerationState::Cancelled);
             return false;
@@ -362,27 +596,31 @@ bool Qwen3GreedyGenerator::next_token(
             finish(Qwen3GenerationState::Completed);
         }
         return true;
+    } catch (const std::bad_alloc &) {
+        finish(Qwen3GenerationState::Failed);
+        throw Qwen3ModelError(
+            "Qwen3 generation exhausted the shared memory budget or system memory");
     } catch (...) {
         finish(Qwen3GenerationState::Failed);
         throw;
     }
 }
 
-Qwen3GenerationState Qwen3GreedyGenerator::state() const noexcept { return state_; }
+Qwen3GenerationState Qwen3TokenGenerator::state() const noexcept { return state_; }
 
-std::size_t Qwen3GreedyGenerator::generated_token_count() const noexcept {
+std::size_t Qwen3TokenGenerator::generated_token_count() const noexcept {
     return generated_token_count_;
 }
 
-std::size_t Qwen3GreedyGenerator::max_new_tokens() const noexcept { return max_new_tokens_; }
+std::size_t Qwen3TokenGenerator::max_new_tokens() const noexcept { return max_new_tokens_; }
 
-std::size_t Qwen3GreedyGenerator::context_used() const noexcept {
+std::size_t Qwen3TokenGenerator::context_used() const noexcept {
     return prompt_token_count_ + generated_token_count_;
 }
 
-std::size_t Qwen3GreedyGenerator::context_limit() const noexcept { return context_limit_; }
+std::size_t Qwen3TokenGenerator::context_limit() const noexcept { return context_limit_; }
 
-void Qwen3GreedyGenerator::finish(const Qwen3GenerationState final_state) noexcept {
+void Qwen3TokenGenerator::finish(const Qwen3GenerationState final_state) noexcept {
     state_ = final_state;
     cache_.reset();
     logits_ = Tensor{};

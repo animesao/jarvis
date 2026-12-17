@@ -8,6 +8,7 @@
   "native_memory_limit_bytes": 0,
   "language": "ru",
   "max_new_tokens": 220,
+  "native_stop_sequences": [],
   "wake_words": ["джарвис", "джервис", "дарвис", "ярвис", "jarvis"],
   "stop_words": ["хватит", "стоп", "перестань", "замолчи", "замкнись", "отстань", "stop", "enough"],
   "greeting": "Система онлайн. Слушаю вас, сэр."

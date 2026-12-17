@@ -1170,6 +1170,10 @@ class NativeBackendAdapter:
             )
 
         generation: Any | None = None
+        generation_options: dict[str, Any] = {}
+        configured_stops = self.config.get("native_stop_sequences", [])
+        if configured_stops:
+            generation_options["stop_sequences"] = configured_stops
         try:
             try:
                 generation = model.begin_chat_generation(
@@ -1177,6 +1181,7 @@ class NativeBackendAdapter:
                     prompt_messages,
                     maximum,
                     enable_thinking=False,
+                    **generation_options,
                 )
             except Exception as error:  # noqa: BLE001 - map native API boundary errors
                 raise self._native_error(

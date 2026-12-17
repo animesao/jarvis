@@ -36,6 +36,8 @@ using jarvis::model::Qwen3Config;
 using jarvis::model::Qwen3KVCache;
 using jarvis::model::Qwen3Model;
 using jarvis::model::Qwen3ModelError;
+using jarvis::model::Qwen3SamplingOptions;
+using jarvis::model::Qwen3TokenGenerator;
 using jarvis::model::Qwen3Weights;
 using jarvis::tensor::DataType;
 using jarvis::tensor::Tensor;
@@ -1030,6 +1032,108 @@ void test_greedy_ties_choose_lowest_id() {
     CHECK(built.model.generate_greedy(prompt, 3U, 0U) == std::vector<std::size_t>({0U}));
 }
 
+void test_sampling_generation_and_validation() {
+    BuiltModel built = build_model(Precision::F32, true, {}, true);
+    const std::array<std::size_t, 2> prompt{{3U, 1U}};
+    const auto collect = [](Qwen3TokenGenerator generator) {
+        std::atomic_bool cancellation_requested{false};
+        std::vector<std::size_t> generated;
+        std::size_t token_id = 0U;
+        while (generator.next_token(token_id, cancellation_requested)) {
+            generated.push_back(token_id);
+        }
+        CHECK(generator.state() == jarvis::model::Qwen3GenerationState::Completed);
+        return generated;
+    };
+
+    Qwen3SamplingOptions options;
+    options.temperature = 1.0;
+    options.seed = 123456789U;
+    const std::vector<std::size_t> first = collect(built.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 8U, std::nullopt, options));
+    const std::vector<std::size_t> repeat = collect(built.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 8U, std::nullopt, options));
+    CHECK(first == repeat);
+    CHECK(first.size() == 8U);
+    CHECK(std::any_of(first.begin(), first.end(), [&](const std::size_t token) {
+        return token != first.front();
+    }));
+    CHECK(std::all_of(first.begin(), first.end(), [&](const std::size_t token) {
+        return token < built.model.config().vocab_size;
+    }));
+
+    options.top_k = 1U;
+    const std::vector<std::size_t> top_k = collect(built.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 8U, std::nullopt, options));
+    CHECK(top_k == std::vector<std::size_t>(8U, 0U));
+
+    BuiltModel ranked_model = build_model(Precision::F32, true);
+    const std::size_t expected_best = ranked_model.model.generate_greedy(prompt, 1U).front();
+    const std::vector<std::size_t> highest_only = collect(ranked_model.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 1U, std::nullopt, options));
+    CHECK(highest_only == std::vector<std::size_t>({expected_best}));
+    options.top_k = 0U;
+    options.top_p = 0.001;
+    const std::vector<std::size_t> nucleus_best = collect(ranked_model.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 1U, std::nullopt, options));
+    CHECK(nucleus_best == std::vector<std::size_t>({expected_best}));
+
+    options.top_k = 0U;
+    options.top_p = 0.01;
+    const std::vector<std::size_t> top_p_minimum = collect(built.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 8U, std::nullopt, options));
+    CHECK(top_p_minimum == std::vector<std::size_t>(8U, 0U));
+
+    options.top_p = 0.5;
+    const std::vector<std::size_t> nucleus = collect(built.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 8U, std::nullopt, options));
+    CHECK(nucleus.size() == 8U);
+    CHECK(std::all_of(nucleus.begin(), nucleus.end(), [](const std::size_t token) {
+        return token < 4U;
+    }));
+
+    options.temperature = 0.0;
+    options.top_k = 1U;
+    options.top_p = 0.01;
+    const std::vector<std::size_t> zero_temperature = collect(built.model.create_generator(
+        std::vector<std::size_t>(prompt.begin(), prompt.end()), 3U, std::nullopt, options));
+    CHECK(zero_temperature == built.model.generate_greedy(prompt, 3U));
+
+    options.temperature = -1.0;
+    expect_exception<std::invalid_argument>(
+        [&] {
+            (void)built.model.create_generator(
+                std::vector<std::size_t>(prompt.begin(), prompt.end()), 1U,
+                std::nullopt, options);
+        },
+        "negative sampling temperature is rejected");
+    options.temperature = std::numeric_limits<double>::infinity();
+    expect_exception<std::invalid_argument>(
+        [&] {
+            (void)built.model.create_generator(
+                std::vector<std::size_t>(prompt.begin(), prompt.end()), 1U,
+                std::nullopt, options);
+        },
+        "infinite sampling temperature is rejected");
+    options.temperature = 1.0;
+    options.top_p = 0.0;
+    expect_exception<std::invalid_argument>(
+        [&] {
+            (void)built.model.create_generator(
+                std::vector<std::size_t>(prompt.begin(), prompt.end()), 1U,
+                std::nullopt, options);
+        },
+        "zero top_p is rejected");
+    options.top_p = std::numeric_limits<double>::quiet_NaN();
+    expect_exception<std::invalid_argument>(
+        [&] {
+            (void)built.model.create_generator(
+                std::vector<std::size_t>(prompt.begin(), prompt.end()), 1U,
+                std::nullopt, options);
+        },
+        "NaN top_p is rejected");
+}
+
 void test_cache_validation_and_transactionality() {
     BuiltModel built = build_model(Precision::F32, true);
     const std::array<std::size_t, 2> prefix{{1U, 2U}};
@@ -1173,6 +1277,7 @@ int main() {
         test_chunked_cache_append_failure_is_transactional();
         test_incremental_generation_and_cancellation();
         test_greedy_ties_choose_lowest_id();
+        test_sampling_generation_and_validation();
         test_cache_validation_and_transactionality();
         test_checkpoint_mapping_rejects_second_layer_errors();
         test_failed_cached_forward_does_not_commit();

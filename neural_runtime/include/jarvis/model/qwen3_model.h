@@ -53,7 +53,20 @@ class JARVIS_NATIVE_API Qwen3KVCache final {
     friend class Qwen3Model;
 };
 
-class Qwen3GreedyGenerator;
+struct Qwen3SamplingOptions final {
+    // Zero preserves deterministic argmax. Positive temperatures enable
+    // sampling; top_k=0 disables top-k and top_p=1 disables nucleus filtering.
+    // Nucleus filtering is applied after top-k when both are configured.
+    double temperature{0.0};
+    std::size_t top_k{0U};
+    double top_p{1.0};
+    // An explicit seed makes a sampling stream reproducible. If omitted, the
+    // generator seeds its private PRNG from std::random_device.
+    std::optional<std::uint64_t> seed;
+};
+
+class Qwen3TokenGenerator;
+using Qwen3GreedyGenerator = Qwen3TokenGenerator;
 
 // Complete inference-only Qwen3 path over already-materialized weights:
 // token embeddings -> every configured decoder layer -> final RMSNorm -> LM
@@ -87,12 +100,21 @@ class JARVIS_NATIVE_API Qwen3Model final {
     generate_greedy(std::span<const std::size_t> prompt_token_ids, std::size_t max_new_tokens,
                     std::optional<std::size_t> eos_token_id = std::nullopt) const;
 
-    // Incremental deterministic greedy token-ID generation. The generator
-    // owns a private model-associated KV cache and returns one ID per poll.
+    // Incremental token-ID generation. The default options are deterministic
+    // greedy; configured sampling owns a private PRNG. Every generator owns a
+    // private model-associated KV cache and returns one ID per poll.
     [[nodiscard]] Qwen3GreedyGenerator
     create_greedy_generator(std::vector<std::size_t> prompt_token_ids,
                             std::size_t max_new_tokens,
                             std::optional<std::size_t> eos_token_id = std::nullopt) const;
+
+    // Incremental generation with optional temperature/top-k/top-p sampling.
+    // The default options are equivalent to deterministic greedy decoding.
+    [[nodiscard]] Qwen3TokenGenerator
+    create_generator(std::vector<std::size_t> prompt_token_ids,
+                    std::size_t max_new_tokens,
+                    std::optional<std::size_t> eos_token_id = std::nullopt,
+                    Qwen3SamplingOptions sampling = {}) const;
 
   private:
     void validate_weights() const;
@@ -113,12 +135,12 @@ enum class Qwen3GenerationState : std::uint8_t {
 // decode is the indivisible operation; cancellation is checked before and
 // after each forward, never by terminating a worker thread. Cancellation and
 // inference failure discard this generator's private cache.
-class JARVIS_NATIVE_API Qwen3GreedyGenerator final {
+class JARVIS_NATIVE_API Qwen3TokenGenerator final {
   public:
-    Qwen3GreedyGenerator(const Qwen3GreedyGenerator &) = delete;
-    Qwen3GreedyGenerator &operator=(const Qwen3GreedyGenerator &) = delete;
-    Qwen3GreedyGenerator(Qwen3GreedyGenerator &&) noexcept = default;
-    Qwen3GreedyGenerator &operator=(Qwen3GreedyGenerator &&) noexcept = default;
+    Qwen3TokenGenerator(const Qwen3TokenGenerator &) = delete;
+    Qwen3TokenGenerator &operator=(const Qwen3TokenGenerator &) = delete;
+    Qwen3TokenGenerator(Qwen3TokenGenerator &&) noexcept = default;
+    Qwen3TokenGenerator &operator=(Qwen3TokenGenerator &&) noexcept = default;
 
     // Returns true only when token_id contains a newly emitted token. False
     // means the request is completed or cancelled; inspect state() to tell.
@@ -131,9 +153,11 @@ class JARVIS_NATIVE_API Qwen3GreedyGenerator final {
     [[nodiscard]] std::size_t context_limit() const noexcept;
 
   private:
-    Qwen3GreedyGenerator(const Qwen3Model &model, std::vector<std::size_t> prompt_token_ids,
-                         std::size_t max_new_tokens,
-                         std::optional<std::size_t> eos_token_id);
+    Qwen3TokenGenerator(const Qwen3Model &model,
+                        std::vector<std::size_t> prompt_token_ids,
+                        std::size_t max_new_tokens,
+                        std::optional<std::size_t> eos_token_id,
+                        Qwen3SamplingOptions sampling);
     void finish(Qwen3GenerationState final_state) noexcept;
 
     const Qwen3Model *model_{nullptr};
@@ -141,6 +165,8 @@ class JARVIS_NATIVE_API Qwen3GreedyGenerator final {
     std::vector<std::size_t> prompt_token_ids_;
     tensor::Tensor logits_;
     std::optional<std::size_t> eos_token_id_;
+    Qwen3SamplingOptions sampling_;
+    std::uint64_t rng_state_{0U};
     std::size_t max_new_tokens_{0U};
     std::size_t generated_token_count_{0U};
     std::size_t prompt_token_count_{0U};

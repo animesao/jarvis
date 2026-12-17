@@ -18,6 +18,7 @@ class BrainConfigTests(unittest.TestCase):
         self.assertEqual(config["native_library"], "")
         self.assertEqual(config["native_model_path"], "")
         self.assertEqual(config["native_tokenizer_path"], "")
+        self.assertEqual(config["native_stop_sequences"], [])
         self.assertNotIn("python_provider", config)
         self.assertNotIn("ollama_url", config)
 
