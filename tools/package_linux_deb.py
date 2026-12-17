@@ -54,7 +54,7 @@ def build_package(version: str, bundle: Path, output_dir: Path) -> Path:
             "Section: utils\n"
             "Priority: optional\n"
             "Maintainer: J.A.R.V.I.S. Project\n"
-            "Depends: libc6 (>= 2.35), libportaudio2\n"
+            "Depends: libc6 (>= 2.35), libportaudio2, libstdc++6\n"
             "Description: Local J.A.R.V.I.S. voice assistant\n"
             " Desktop voice assistant with bundled offline speech recognition and synthesis.\n"
         )

@@ -116,7 +116,7 @@ write_summary_and_cleanup() {
       "$failure_phase" "$checksum_status" "$install_status" "$assets_status" \
       "$self_test_status" "$uninstall_status" "$user_data_status" "$portaudio_cleanup_status"
   else
-    printf '::notice title=Linux installer smoke test::Verified exact artifact %s (version %s, SHA-256 %s, checksum %s); Debian package installation %s; bundled Vosk/Piper assets %s; installed self-test with schema 1 and all ten required diagnostic IDs %s; package/file removal %s; user-data preservation %s; PortAudio cleanup %s.\n' \
+    printf '::notice title=Linux installer smoke test::Verified exact artifact %s (version %s, SHA-256 %s, checksum %s); Debian package installation %s; bundled Vosk/Piper/neural_runtime assets %s; installed self-test with schema 1 and all eleven required diagnostic IDs %s; package/file removal %s; user-data preservation %s; PortAudio cleanup %s.\n' \
       "$installer_name" "$VERSION" "$installer_hash" "$checksum_status" \
       "$install_status" "$assets_status" "$self_test_status" \
       "$uninstall_status" "$user_data_status" "$portaudio_cleanup_status"
@@ -241,6 +241,7 @@ required = {
     "assets.piper.ru",
     "assets.piper.en",
     "runtime.portaudio",
+    "runtime.native_library",
     "runtime.modules",
     "runtime.onnx_cpu",
 }

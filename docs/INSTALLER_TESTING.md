@@ -25,8 +25,8 @@ python desktop/run.py --self-test-json /tmp/jarvis-source-self-test.json
 /usr/bin/jarvis --self-test-json /tmp/jarvis-self-test.json
 ```
 
-The report marks each check `required: true`; all ten checks are mandatory for
-the packaged desktop runtime. IDs are stable:
+The report marks each check `required: true`; all eleven checks are mandatory
+for the packaged desktop runtime. IDs are stable:
 
 | Check ID | What it validates |
 | --- | --- |
@@ -36,16 +36,19 @@ the packaged desktop runtime. IDs are stable:
 | `assets.vosk.ru`, `assets.vosk.en` | Non-empty Vosk acoustic model `am/final.mdl` for each language |
 | `assets.piper.ru`, `assets.piper.en` | Non-empty ONNX voice file, parseable Piper metadata, and the preserved non-empty `MODEL_CARD` with Dataset and Training sections |
 | `runtime.portaudio` | Compatible 64-bit library load and architecture without audio initialization/device access |
+| `runtime.native_library` | Packaged `neural_runtime` shared library loads and reports compatible runtime/inference C ABI versions without opening a model |
 | `runtime.modules` | Safe imports plus presence-only checks for side-effectful audio/UI modules |
-| `runtime.onnx_cpu` | ONNX Runtime's `CPUExecutionProvider` |
+| `runtime.onnx_cpu` | ONNX Runtime's `CPUExecutionProvider` for local speech synthesis |
 
-Ollama and Transformers chat backends are outside these package checks: the
-self-test neither requires nor contacts them.
+The app has no Ollama, Transformers, cloud, or other external inference route.
+The self-test loads the packaged native runtime but does not load model/tokenizer
+assets; free-form chat readiness remains separately gated on verified local
+artifacts and provenance.
 
 It writes a sanitized JSON report atomically and exits nonzero if a required
 check fails. It does not load user configuration, start the assistant or tray,
-query/open audio devices, make network requests, contact Ollama, download assets,
-or create an ONNX inference session. Runtime modules without startup side
+query/open audio devices, make network requests, download assets, load a model or
+tokenizer, or create an ONNX inference session. Runtime modules without startup side
 effects are imported; the sounddevice and tray packages are only checked for
 presence so their import-time audio/UI initialization is avoided. PortAudio is
 loaded only to verify the native library and process architecture; that does
@@ -65,8 +68,8 @@ not request administrator elevation.
 - [ ] Verify the downloaded setup executable against its published SHA-256
       checksum before running it.
 - [ ] Install per-user; confirm the Start menu shortcut appears and the app
-      starts. Confirm no Ollama service, Ollama executable, or chat model was
-      installed by J.A.R.V.I.S.
+      starts. Confirm the packaged `neural_runtime` library is present and no
+      Ollama service, Transformers stack, or external chat model was installed.
 - [ ] Grant microphone permission if Windows requests it. Check Windows input
       privacy settings, select a working microphone, and confirm the input
       meter reacts to speech. Check the selected output device and speaker
@@ -78,13 +81,12 @@ not request administrator elevation.
 - [ ] While active, say the configured stop word (for example, “хватит” or
       “stop”). Confirm the active conversation ends and the assistant returns
       to waiting for its wake word.
-- [ ] Keep Ollama absent or stopped during the local voice checks. Confirm
-      speech recognition and Piper do not require Ollama. Chat replies to
-      general questions are not an offline packaging test: chat inference
-      still requires separately installed Ollama and a separately downloaded
-      model (by default `qwen3:0.6b`) until native inference is complete. The
-      existing Transformers fallback is retained, but the installer does not
-      bundle its model either.
+- [ ] Keep Ollama and external inference services absent during the checks.
+      Confirm the packaged `neural_runtime` library passes its ABI smoke check.
+      A general chat request must not fall back to Ollama or Transformers; it
+      remains unavailable until official checkpoint and tokenizer artifacts
+      have been provisioned and all provenance/readiness gates are independently
+      verified. Local time/date skills should still work offline.
 - [ ] With network access restored and a newer stable release available, start
       the app and verify that the update notice identifies the newer version,
       opens the official GitHub release page, and can be dismissed. Confirm it
@@ -102,8 +104,9 @@ microphone, and speakers/headphones.
 
 - [ ] Verify the downloaded `.deb` against its published SHA-256 checksum.
 - [ ] Install with `sudo apt install ./JARVIS-<version>-linux-x64.deb`. Confirm
-      `/usr/bin/jarvis` and the J.A.R.V.I.S. desktop entry are present, and that
-      installing the package does not install Ollama or a chat model.
+      `/usr/bin/jarvis` and the J.A.R.V.I.S. desktop entry are present, the
+      `neural_runtime` library is packaged, and no external chat service or
+      model has been installed.
 - [ ] Check the desktop's microphone permission/input selection and level. Set
       a working output device and audible volume; confirm the microphone and
       speakers independently before launching the assistant.
@@ -114,12 +117,12 @@ microphone, and speakers/headphones.
 - [ ] Say the configured stop word (for example, “хватит” or “stop”) during an
       active exchange. Confirm the assistant stops the exchange and waits for
       its wake word again.
-- [ ] Keep Ollama absent or stopped during the local voice checks. Confirm
-      recognition and Piper work without it. Chat inference still requires a
-      separately installed Ollama service and separately downloaded model
-      (default `qwen3:0.6b`) until native inference is complete. The retained
-      Transformers fallback also needs its model separately; neither is part
-      of the Debian package.
+- [ ] Keep Ollama and external inference services absent during the checks.
+      Confirm the packaged `neural_runtime` library passes its ABI smoke check.
+      A general chat request must not fall back to Ollama or Transformers; it
+      remains unavailable until official checkpoint and tokenizer artifacts
+      have been provisioned and all provenance/readiness gates are independently
+      verified. Local time/date skills should still work offline.
 - [ ] Restore network access and, when a newer stable release is available,
       verify the startup update notice identifies it and opens the official
       GitHub release page. Dismiss the notice and confirm no automatic update

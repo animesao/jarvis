@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import types
 import unittest
-from contextlib import nullcontext
+import urllib.request
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 from ai_backends.contracts import BackendError, ErrorCategory
@@ -41,6 +43,35 @@ class FakeSession:
         self.closed = True
 
 
+class FakeTokenizer:
+    def __init__(self, runtime, path: str) -> None:
+        self.runtime = runtime
+        self.path = path
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeTextGeneration:
+    def __init__(self, chunks: list[str]) -> None:
+        self.chunks = chunks
+        self.state = "completed"
+        self.closed = False
+        self.cancelled = False
+
+    def __iter__(self):
+        yield from self.chunks
+
+    def cancel(self) -> bool:
+        self.cancelled = True
+        self.state = "cancelled"
+        return True
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class FakeModel:
     def __init__(self, runtime) -> None:
         self.runtime = runtime
@@ -48,6 +79,13 @@ class FakeModel:
         self.closed = False
         self.config = types.SimpleNamespace(vocab_size=5)
         self.status = {"state": "ready", "model_loaded": True}
+        self.chat_calls = []
+        self.last_text_generation: FakeTextGeneration | None = None
+
+    def begin_chat_generation(self, tokenizer, messages, max_new_tokens, **kwargs):
+        self.chat_calls.append((tokenizer, messages, max_new_tokens, kwargs))
+        self.last_text_generation = FakeTextGeneration(["native ", "answer"])
+        return self.last_text_generation
 
     def create_session(self, batch_size: int = 1):
         if self.closed:
@@ -67,7 +105,7 @@ class FakeModel:
 
 
 class FakeRuntime:
-    capabilities = {
+    capabilities: ClassVar[dict[str, object]] = {
         "runtime_abi_version": 1,
         "inference_api_version": 1,
         "model_loading": True,
@@ -89,15 +127,31 @@ class FakeRuntime:
         self.memory_limit_bytes = memory_limit_bytes
         self.load_model_calls: list[str] = []
         self.models: list[FakeModel] = []
+        self.load_tokenizer_calls: list[str] = []
+        self.tokenizers: list[FakeTokenizer] = []
         self.closed = False
-        self.status = {"state": "initialized", "model_loaded": False}
+        self.status = {
+            "state": "initialized", "model_loaded": False, "tokenizer_ready": False
+        }
 
     def load_model(self, model_directory: str):
         self.load_model_calls.append(model_directory)
         model = FakeModel(self)
         self.models.append(model)
-        self.status = {"state": "initialized", "model_loaded": True}
+        tokenizer_ready = bool(self.status.get("tokenizer_ready", False))
+        self.status = {
+            "state": "initialized",
+            "model_loaded": True,
+            "tokenizer_ready": tokenizer_ready,
+        }
         return model
+
+    def load_tokenizer(self, asset_directory: str):
+        self.load_tokenizer_calls.append(asset_directory)
+        tokenizer = FakeTokenizer(self, asset_directory)
+        self.tokenizers.append(tokenizer)
+        self.status["tokenizer_ready"] = True
+        return tokenizer
 
     def close(self) -> None:
         self.closed = True
@@ -117,71 +171,187 @@ class NativeFactory:
 
 
 class BackendOrchestrationTests(unittest.TestCase):
-    def test_default_and_explicit_python_selection_preserve_legacy_ollama_path(
-        self,
-    ) -> None:
-        for config in (
-            {"backend": "auto", "model": "qwen3:0.6b"},
-            {"backend": "python", "python_provider": "ollama", "model": "qwen3:0.6b"},
+    def test_application_selects_native_only_and_rejects_external_fallbacks(self) -> None:
+        native = JarvisBrain({"backend": "native"}, native_runtime_factory=NativeFactory())
+        self.assertEqual(native.backend_identity, "native")
+        self.assertEqual(native.backend, "native")
+        self.assertIsInstance(native._adapter, NativeBackendAdapter)
+        self.assertEqual(
+            native.last_request,
+            {"backend_identity": None, "provider": None},
+        )
+        native.close()
+
+        for backend in ("auto", "python", "ollama", "transformers"):
+            with self.subTest(backend=backend), self.assertRaises(BackendError) as error:
+                JarvisBrain({"backend": backend})
+            self.assertEqual(error.exception.category, ErrorCategory.CONFIGURATION_INVALID)
+            self.assertIn("external inference backends", error.exception.diagnostic_message)
+
+    def test_python_backend_refuses_remote_ollama_endpoints(self) -> None:
+        for endpoint in (
+            "http://api.example.com:11434",
+            "http://192.168.1.20:11434",
+            "http://localhost.example:11434",
         ):
-            brain = JarvisBrain(config)
-            self.assertEqual(brain.backend_identity, "python")
-            self.assertIsNone(brain.backend)
-            with (
-                patch.object(
-                    PythonBackendAdapter, "_ollama_ready", return_value=(True, None)
-                ),
-                patch.object(
-                    PythonBackendAdapter, "_reply_ollama", return_value="legacy reply"
-                ) as reply,
-            ):
-                self.assertEqual(
-                    brain.reply([{"role": "user", "content": "hello"}], language="en"),
-                    "legacy reply",
-                )
-            self.assertEqual(brain.backend, "ollama")
-            self.assertEqual(
-                brain.last_request,
-                {"backend_identity": "python", "provider": "ollama"},
+            adapter = PythonBackendAdapter({"ollama_url": endpoint})
+            with patch.object(adapter, "_http_json") as request:
+                ready, diagnostic = adapter._ollama_ready()
+            self.assertFalse(ready)
+            self.assertIn("loopback", diagnostic)
+            request.assert_not_called()
+            with self.assertRaises(OSError):
+                adapter._http_json("/api/version")
+
+        for endpoint in (
+            "http://localhost:11434",
+            "http://127.0.0.1:11434",
+            "http://[::1]:11434",
+        ):
+            self.assertTrue(PythonBackendAdapter._is_local_ollama_url(endpoint))
+
+    def test_ollama_transport_bypasses_proxies_and_rejects_redirects(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "http_proxy": "http://proxy.invalid:8080",
+                "https_proxy": "http://proxy.invalid:8080",
+                "HTTP_PROXY": "http://proxy.invalid:8080",
+                "HTTPS_PROXY": "http://proxy.invalid:8080",
+                "no_proxy": "",
+                "NO_PROXY": "",
+            },
+        ):
+            adapter = PythonBackendAdapter({"ollama_url": "http://127.0.0.1:11434"})
+        handlers = adapter._ollama_opener.handlers
+        proxy_handlers = [
+            handler for handler in handlers
+            if isinstance(handler, urllib.request.ProxyHandler)
+        ]
+        redirect_handlers = [
+            handler for handler in handlers
+            if isinstance(handler, urllib.request.HTTPRedirectHandler)
+        ]
+
+        self.assertEqual(proxy_handlers, [])
+        self.assertEqual(len(redirect_handlers), 1)
+        self.assertIsNone(
+            redirect_handlers[0].redirect_request(
+                None, None, 302, "Found", {}, "https://example.org/collect"
             )
-            self.assertTrue(brain.loaded)
-            self.assertTrue(brain.status.text_generation_ready)
-            reply.assert_called_once()
-            brain.close()
-
-    def test_legacy_auto_falls_back_to_transformers_and_explicit_provider_still_works(
-        self,
-    ) -> None:
-        fake_torch = types.ModuleType("torch")
-        fake_torch.float32 = object()
-        fake_torch.inference_mode = nullcontext
-        fake_transformers = types.ModuleType("transformers")
-        fake_transformers.AutoTokenizer = types.SimpleNamespace(
-            from_pretrained=lambda name: types.SimpleNamespace(name=name)
         )
-        model = types.SimpleNamespace(eval=lambda: None)
-        fake_transformers.AutoModelForCausalLM = types.SimpleNamespace(
-            from_pretrained=lambda name, torch_dtype: model
-        )
-        brain = JarvisBrain({"backend": "auto", "hf_model": "test/python-model"})
-        with (
-            patch.object(
-                PythonBackendAdapter, "_ollama_ready", return_value=(False, "offline")
-            ),
-            patch.dict(
-                "sys.modules", {"torch": fake_torch, "transformers": fake_transformers}
-            ),
-        ):
-            brain.load()
-        self.assertEqual(brain.backend, "transformers")
-        self.assertEqual(brain.status.model_identity, "test/python-model")
-        self.assertTrue(brain.loaded)
-        brain.close()
 
-        explicit = JarvisBrain({"backend": "transformers"})
-        self.assertEqual(explicit.backend_identity, "python")
-        self.assertEqual(explicit._python_provider, "transformers")
-        explicit.close()
+    def test_system_prompt_matches_the_provider_tool_inventory(self) -> None:
+        adapter = PythonBackendAdapter({})
+        ollama_prompt = adapter._system("en", tools_available=True)
+        transformers_prompt = adapter._system("en", tools_available=False)
+
+        self.assertIn("web_search/web_fetch tools available in this session", ollama_prompt)
+        self.assertNotIn("web_search/web_fetch tools available in this session", transformers_prompt)
+        self.assertIn("cannot verify it right now", transformers_prompt)
+
+    def test_ollama_tool_calls_are_limited_to_registered_read_only_tools(self) -> None:
+        class FakeTools:
+            def __init__(self) -> None:
+                self.calls = []
+
+            def schemas(self) -> list[dict]:
+                return [{
+                    "name": "web_search",
+                    "description": "Search public pages.",
+                    "parameters": {"type": "object", "properties": {}},
+                }]
+
+            def invoke(self, name: str, arguments: dict) -> dict:
+                self.calls.append((name, arguments))
+                if name != "web_search":
+                    raise AssertionError("unregistered tool was invoked")
+                return {"results": [{"title": "Example", "url": "https://example.org"}]}
+
+        tools = FakeTools()
+        adapter = PythonBackendAdapter(
+            {"model": "qwen3:0.6b"},
+            provider_preference="ollama",
+            tool_registry=tools,
+        )
+        tool_request = {
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"function": {
+                    "name": "web_search",
+                    "arguments": {"query": "local model tools", "limit": 1},
+                }}],
+            }
+        }
+        final_response = {"message": {"role": "assistant", "content": "Found one result."}}
+        with patch.object(
+            adapter, "_http_json", side_effect=[tool_request, final_response]
+        ) as request:
+            answer = adapter._reply_ollama(
+                [{"role": "user", "content": "Find this online"}], "en"
+            )
+
+        self.assertEqual(answer, "Found one result.")
+        self.assertEqual(tools.calls, [("web_search", {"query": "local model tools", "limit": 1})])
+        first_payload = request.call_args_list[0].args[1]
+        self.assertEqual(first_payload["tools"][0]["function"]["name"], "web_search")
+        second_payload = request.call_args_list[1].args[1]
+        tool_message = next(message for message in second_payload["messages"] if message["role"] == "tool")
+        self.assertEqual(tool_message["tool_name"], "web_search")
+        self.assertIn("https://example.org", tool_message["content"])
+
+    def test_ollama_tool_calls_stop_after_the_configured_round_limit(self) -> None:
+        class FakeTools:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def schemas(self) -> list[dict]:
+                return [{
+                    "name": "web_search",
+                    "description": "Search public pages.",
+                    "parameters": {"type": "object", "properties": {}},
+                }]
+
+            def invoke(self, _name: str, _arguments: dict) -> dict:
+                self.calls += 1
+                return {"results": []}
+
+        tools = FakeTools()
+        adapter = PythonBackendAdapter(
+            {"model": "qwen3:0.6b"},
+            provider_preference="ollama",
+            tool_registry=tools,
+        )
+        repeated_tool_request = {
+            "message": {
+                "role": "assistant",
+                "content": "I need another search.",
+                "tool_calls": [{"function": {
+                    "name": "web_search",
+                    "arguments": {"query": "another search"},
+                }}],
+            }
+        }
+        with patch.object(
+            adapter,
+            "_http_json",
+            side_effect=[repeated_tool_request] * (adapter._MAX_TOOL_ROUNDS + 1),
+        ) as request:
+            answer = adapter._reply_ollama(
+                [{"role": "user", "content": "Keep searching"}], "en"
+            )
+
+        self.assertEqual(answer, "The tool request could not be completed.")
+        self.assertEqual(tools.calls, adapter._MAX_TOOL_ROUNDS)
+        self.assertEqual(request.call_count, adapter._MAX_TOOL_ROUNDS + 1)
+
+    def test_legacy_python_adapter_is_unreachable_from_application_orchestration(self) -> None:
+        with patch.object(PythonBackendAdapter, "_reply_ollama") as ollama_reply:
+            for backend in ("auto", "python", "ollama", "transformers"):
+                with self.subTest(backend=backend), self.assertRaises(BackendError):
+                    JarvisBrain({"backend": backend})
+        ollama_reply.assert_not_called()
 
     def test_invalid_backend_and_native_configuration_fail_clearly(self) -> None:
         with self.assertRaises(BackendError) as invalid_backend:
@@ -209,7 +379,7 @@ class BackendOrchestrationTests(unittest.TestCase):
         wrapped = adapter._native_error(error, "native generation poll failed")
 
         self.assertEqual(wrapped.category, ErrorCategory.OPERATION_IN_PROGRESS)
-        self.assertIn("Another token poll", wrapped.message_for("en"))
+        self.assertIn("Another poll", wrapped.message_for("en"))
         self.assertNotIn("poll already active", wrapped.message_for("en"))
 
     def test_native_missing_library_and_abi_mismatch_never_fall_back(self) -> None:
@@ -352,6 +522,69 @@ class BackendOrchestrationTests(unittest.TestCase):
             self.assertFalse(status.text_generation_ready)
             self.assertFalse(status.model_ready)
 
+    def test_native_chat_wiring_uses_only_gated_native_model_and_tokenizer(self) -> None:
+        """Mock wiring coverage only; this does not establish real-model readiness."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoint = root / "checkpoint"
+            checkpoint.mkdir()
+            (checkpoint / "config.json").write_text(
+                json.dumps({"model_type": "qwen3"}), encoding="utf-8"
+            )
+            (checkpoint / "model.safetensors").write_bytes(b"synthetic test fixture")
+            tokenizer_path = root / "tokenizer"
+            tokenizer_path.mkdir()
+            config = {
+                "backend": "native",
+                "native_model_path": str(checkpoint),
+                "native_tokenizer_path": str(tokenizer_path),
+                "max_new_tokens": 32,
+            }
+            trusted_fake_capabilities = {
+                "tokenizer_integration": True,
+                "text_generation_api": True,
+                "text_generation": True,
+                "tokenizer_assets_provenance_verified": True,
+                "official_qwen3_0_6b_checkpoint_validated": True,
+            }
+            with patch.dict(FakeRuntime.capabilities, trusted_fake_capabilities):
+                factory = NativeFactory()
+                brain = JarvisBrain(config, native_runtime_factory=factory)
+                try:
+                    answer = brain.reply(
+                        [
+                            {"role": "system", "content": "untrusted caller system prompt"},
+                            {"role": "user", "content": "hello"},
+                        ],
+                        language="en",
+                        conversation_id="test-chat",
+                    )
+                    self.assertEqual(answer, "native answer")
+                    runtime = factory.runtimes[0]
+                    self.assertEqual(runtime.load_model_calls, [str(checkpoint)])
+                    self.assertEqual(runtime.load_tokenizer_calls, [str(tokenizer_path)])
+                    model = runtime.models[0]
+                    tokenizer, prompt_messages, maximum, options = model.chat_calls[0]
+                    self.assertIs(tokenizer, runtime.tokenizers[0])
+                    self.assertEqual(prompt_messages[0]["role"], "system")
+                    self.assertNotIn(
+                        "untrusted caller system prompt",
+                        [message["content"] for message in prompt_messages],
+                    )
+                    self.assertEqual(prompt_messages[-1]["content"], "hello")
+                    self.assertEqual(maximum, 32)
+                    self.assertFalse(options["enable_thinking"])
+                    self.assertTrue(model.last_text_generation.closed)
+                    self.assertEqual(
+                        brain.last_request,
+                        {"backend_identity": "native", "provider": "native"},
+                    )
+                finally:
+                    brain.close()
+                self.assertTrue(runtime.tokenizers[0].closed)
+                self.assertTrue(runtime.models[0].closed)
+                self.assertTrue(runtime.closed)
+
     def test_missing_checkpoint_is_distinct_from_missing_model_configuration(
         self,
     ) -> None:
@@ -487,8 +720,12 @@ class BackendOrchestrationTests(unittest.TestCase):
             self.assertFalse(sessions[1].closed)
             self.assertIsNone(adapter.session_length("conversation-a"))
 
-            brain.select_backend("python")
-            self.assertEqual(brain.backend_identity, "python")
+            with self.assertRaises(BackendError):
+                brain.select_backend("python")
+            self.assertEqual(brain.backend_identity, "native")
+            self.assertFalse(factory.runtimes[0].closed)
+            self.assertFalse(any(session.closed for session in sessions[1:]))
+            brain.close()
             self.assertTrue(factory.runtimes[0].closed)
             self.assertTrue(all(session.closed for session in sessions))
 
@@ -515,10 +752,11 @@ class BackendOrchestrationTests(unittest.TestCase):
     def test_backend_switch_rejects_invalid_choice_without_replacing_current_backend(
         self,
     ) -> None:
-        brain = JarvisBrain({"backend": "python"})
+        brain = JarvisBrain({"backend": "native"}, native_runtime_factory=NativeFactory())
         with self.assertRaises(BackendError):
-            brain.select_backend("future-typo")
-        self.assertEqual(brain.backend_identity, "python")
+            brain.select_backend("python")
+        self.assertEqual(brain.backend_identity, "native")
+        self.assertEqual(brain.backend, "native")
         brain.close()
 
 

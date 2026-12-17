@@ -622,11 +622,37 @@ class Qwen3ProvenanceCaptureSafetyTests(unittest.TestCase):
     def test_production_gate_precheck_observes_required_fail_closed_values(self) -> None:
         gates = capture._verify_production_gates(provenance.Path(__file__).resolve().parents[1])
         self.assertTrue(gates["verified"])
-        self.assertEqual(gates["application_backend"], "auto")
+        self.assertEqual(gates["application_backend"], "native")
         self.assertEqual(gates["native_model_path"], "")
+        self.assertEqual(gates["native_tokenizer_path"], "")
         self.assertFalse(gates["tokenizer_assets_provenance_verified"])
         self.assertFalse(gates["official_qwen3_0_6b_checkpoint_validated"])
         self.assertFalse(gates["native_application_text_readiness_enabled"])
+
+    def test_production_gate_requires_native_selection_and_empty_model_tokenizer_paths(self) -> None:
+        repository_root = Path(__file__).resolve().parents[1]
+        application = capture._read_json_file(repository_root / "config.json")
+        lock = capture._read_json_file(
+            repository_root / "neural_runtime" / "qwen3_checkpoint_artifacts.json"
+        )
+        invalid_configs = (
+            application | {"backend": "python"},
+            application | {"native_model_path": "/unverified/checkpoint"},
+            application | {"native_tokenizer_path": "/unverified/tokenizer"},
+        )
+        for invalid_application in invalid_configs:
+            with (
+                self.subTest(config=invalid_application),
+                patch.object(
+                    capture,
+                    "_read_json_file",
+                    side_effect=[invalid_application, lock],
+                ),
+                self.assertRaisesRegex(
+                    capture.CaptureError, "native-only backend while keeping model and tokenizer paths empty"
+                ),
+            ):
+                capture._verify_production_gates(repository_root)
 
     def test_full_capture_orchestration_is_offline_allowlisted_and_cleans_payloads(self) -> None:
         repository_root = Path(__file__).resolve().parents[1]

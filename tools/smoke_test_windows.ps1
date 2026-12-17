@@ -24,6 +24,7 @@ $expectedChecks = @(
     'assets.piper.ru',
     'assets.piper.en',
     'runtime.portaudio',
+    'runtime.native_library',
     'runtime.modules',
     'runtime.onnx_cpu'
 )
@@ -365,6 +366,6 @@ if ($failurePhase) {
     exit 1
 }
 
-$successDetail = "Verified $installerName (version $env:VERSION, SHA-256 $installerHash, checksum passed), per-user installation, bundled Vosk/Piper/PortAudio resources, installed self-test with all ten required diagnostic IDs, uninstall and registry removal, and user-data preservation."
+$successDetail = "Verified $installerName (version $env:VERSION, SHA-256 $installerHash, checksum passed), per-user installation, bundled Vosk/Piper/PortAudio/neural_runtime resources, installed self-test with all eleven required diagnostic IDs, uninstall and registry removal, and user-data preservation."
 $escapedSuccessDetail = $successDetail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
 Write-Output "::notice title=Windows installer smoke test::$escapedSuccessDetail"

@@ -47,6 +47,7 @@ class JarvisAssistant:
         self._worker: threading.Thread | None = None
         self._history: list[dict] = []
         self._conversation_id = f"desktop-{uuid.uuid4().hex}"
+        self._notification_handler = None
 
         self._last_speech = 0.0
         self._utterance: list[str] = []
@@ -92,6 +93,8 @@ class JarvisAssistant:
         self._worker = threading.Thread(target=self._loop, daemon=True)
         self._worker.start()
         self.log("🎧 Прослушивание включено — скажите «Джарвис»")
+        waiting = "Ожидаю слово «Джарвис»" if self.lang == "ru" else "Waiting for the wake word"
+        self._notify_tray(waiting, popup=False)
 
     def stop(self) -> None:
         if self.state == "off":
@@ -107,6 +110,7 @@ class JarvisAssistant:
         except queue.Empty:
             pass
         self.log("⏸ Прослушивание выключено")
+        self._notify_tray("Прослушивание выключено" if self.lang == "ru" else "Listening stopped", popup=False)
 
     def set_language(self, lang: str) -> None:
         if lang == self.lang:
@@ -143,6 +147,76 @@ class JarvisAssistant:
             self._audio_io = audio_io
         self._audio_io.beep(frequency, duration_ms)
 
+    def set_notification_handler(self, handler) -> None:
+        """Set an optional system-tray notification/update callback."""
+        self._notification_handler = handler if callable(handler) else None
+
+    def _notify_tray(self, message: str, *, popup: bool = False) -> None:
+        handler = getattr(self, "_notification_handler", None)
+        if handler is None:
+            return
+        try:
+            handler(message, popup=popup)
+        except Exception as error:  # noqa: BLE001 - a tray notification must not stop listening
+            self.log(f"⚠ уведомление недоступно: {type(error).__name__}")
+
+    def _drain_audio_queue(self) -> None:
+        try:
+            while True:
+                self._q.get_nowait()
+        except queue.Empty:
+            pass
+
+    def _announce_listening(self) -> None:
+        """Notify the user and avoid transcribing Jarvis's own acknowledgement."""
+        is_russian = self.lang == "ru"
+        spoken = (
+            "Слушаю вас, сэр. Можете задавать вопрос."
+            if is_russian else "I'm listening, sir. Go ahead."
+        )
+        notice = "Слушаю вас, сэр." if is_russian else "I'm listening, sir."
+        self.log(f"🔔 {notice}")
+        self._notify_tray(notice, popup=True)
+
+        mic = getattr(self, "_mic", None)
+        mic_paused = mic is None
+        if mic is not None:
+            try:
+                mic.stop()
+                mic_paused = True
+            except Exception as error:  # noqa: BLE001 - do not speak into a live microphone
+                self.log(f"⚠ не удалось приостановить микрофон для подтверждения: {error}")
+
+        if mic_paused:
+            if hasattr(self, "_q"):
+                self._drain_audio_queue()
+            recognizer = getattr(self, "_rec", None)
+            if recognizer is not None:
+                recognizer.reset()
+            try:
+                self._beep(880, 120)
+            except Exception as error:  # noqa: BLE001 - speech acknowledgement is still attempted
+                self.log(f"⚠ сигнал активации недоступен: {type(error).__name__}")
+            try:
+                self.say(spoken)
+            except Exception as error:  # noqa: BLE001 - do not lose the active state
+                self.log(f"⚠ голосовое подтверждение недоступно: {type(error).__name__}")
+        else:
+            # Do not feed the assistant's own voice back into a live recognizer.
+            self.log("⚠ голосовое подтверждение пропущено, чтобы избежать эха")
+
+        if mic is not None and mic_paused and self._mic is mic and self.state == "active":
+            try:
+                mic.start()
+                self._drain_audio_queue()
+                if self._rec is not None:
+                    self._rec.reset()
+            except Exception as error:  # noqa: BLE001 - stop cleanly if capture cannot resume
+                self.log(f"❌ микрофон не удалось возобновить: {error}")
+                self._mic = None
+                self.state = "off"
+                self._notify_tray("Прослушивание выключено", popup=False)
+
     # --------------------------------------------------------------- цикл
     def _loop(self) -> None:
         while self.state != "off":
@@ -153,6 +227,8 @@ class JarvisAssistant:
                 if self.state == "active" and time.time() - self._last_activity > _IDLE_TIMEOUT:
                     self.state = "idle"
                     self.log("💤 Долго не было команд — снова слушаю триггер")
+                    waiting = "Снова жду слово «Джарвис»" if self.lang == "ru" else "Waiting for the wake word again"
+                    self._notify_tray(waiting, popup=False)
                 continue
             if self.state == "off":
                 break
@@ -171,12 +247,11 @@ class JarvisAssistant:
         if not text:
             return
         if find_word(text, self.cfg.get("wake_words", ["джарвис"])):
-            self._beep(880, 120)
             self.state = "active"
             self._last_activity = time.time()
             self._utterance = []
             self._rec.reset()
-            self.log("🔔 Активация! Слушаю команду…")
+            self._announce_listening()
 
     # ACTIVE: собираем реплику, ловим «хватит», иначе — в мозг
     def _on_active(self, chunk: bytes) -> None:
@@ -211,6 +286,8 @@ class JarvisAssistant:
         farewell = "Всего доброго, сэр." if self.lang == "ru" else "Goodbye, sir."
         self.say(farewell)
         self.log("🛑 Команда «хватит» — обратно в режим ожидания")
+        waiting = "Ожидаю слово «Джарвис»" if self.lang == "ru" else "Waiting for the wake word"
+        self._notify_tray(waiting, popup=False)
 
     def _handle_utterance(self) -> None:
         text = " ".join(self._utterance).strip()
@@ -263,21 +340,12 @@ class JarvisAssistant:
             execution = getattr(self._brain, "last_request", {})
             if not isinstance(execution, dict):
                 execution = {}
-            provider = execution.get("provider") or (
-                getattr(self._brain, "backend", None)
-                if error.backend == "python"
-                else "native"
-            )
+            provider = execution.get("provider") or "native"
             self.log(
                 f"⚠ backend={error.backend} provider={provider} "
                 f"category={error.category.value}: {error.diagnostic_message}"
             )
-            if error.backend == "python":
-                user_error = ("Не удалось связаться с ядром, сэр." if self.lang == "ru"
-                              else "I couldn't reach the core, sir.")
-            else:
-                user_error = error.message_for(self.lang)
-            self.say(user_error)
+            self.say(error.message_for(self.lang))
             self._last_activity = time.time()
             return
         except Exception as error:  # noqa: BLE001 - preserve the legacy spoken fallback

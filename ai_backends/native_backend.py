@@ -1,4 +1,4 @@
-"""Experimental adapter over the native Qwen3 Python bridge."""
+"""Application adapter over the native Qwen3 runtime and Python bridge."""
 
 from __future__ import annotations
 
@@ -6,24 +6,25 @@ import json
 import os
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 from .contracts import BackendError, BackendStatus, ErrorCategory
+from .prompts import SYSTEM_PROMPTS
 
 
 class NativeBackendAdapter:
-    """Own a native runtime and token-ID sessions without enabling app text chat.
+    """Own the native runtime, Qwen3 model, tokenizer, and chat generations.
 
-    The native C ABI now has experimental pinned-tokenizer and UTF-8 streaming
-    primitives, which the bridge exposes to explicit developer callers. Application
-    text requests remain disabled until a checkpoint is independently verified for
-    production. Token-ID operations are available only through developer-facing
-    methods below and never act as a fallback for ``generate_reply``.
+    Application chat uses the native text-generation API only when every runtime,
+    tokenizer-provenance, and official-checkpoint readiness gate passes. Missing
+    models or trust evidence are errors, never a reason to invoke another runtime.
     """
 
     identity = "native"
     _MAX_CONVERSATION_ID_CHARS = 256
+    _MAX_REPLY_CHARS = 131_072
 
     def __init__(
         self,
@@ -37,10 +38,13 @@ class NativeBackendAdapter:
         self._condition = threading.Condition(threading.RLock())
         self._runtime: Any | None = None
         self._model: Any | None = None
+        self._tokenizer: Any | None = None
+        self._tokenizer_path: str | None = None
         self._sessions: dict[str, tuple[int, Any]] = {}
         self._active_generations: dict[str, tuple[str, Any]] = {}
         self._model_generation = 0
         self._model_loading = False
+        self._tokenizer_loading = False
         self._capabilities: dict[str, Any] = {}
         self._initialization_state = "not_started"
         self._initializing = False
@@ -151,12 +155,10 @@ class NativeBackendAdapter:
         )
 
     def initialize(self) -> None:
-        """Discover/load the library, check both ABI versions, and create the runtime.
+        """Discover/load the native library, check ABI versions, and create runtime.
 
-        This deliberately does not load checkpoint weights. The experimental text
-        C ABI is available to explicit bridge callers, but app requests stay gated on
-        an independently verified official model. Test fixtures are never loaded by
-        application initialization.
+        Model and tokenizer artifacts are opened only by the explicitly gated text
+        preparation path. Initialization itself never downloads or substitutes data.
         """
         with self._condition:
             if self._closed:
@@ -392,6 +394,132 @@ class NativeBackendAdapter:
     def _capability(self, name: str) -> bool:
         with self._condition:
             return bool(self._capabilities.get(name, False))
+
+    def _text_generation_gate_error(self) -> BackendError | None:
+        """Return a fail-closed error unless every production text gate is true."""
+        if not self._capability("tokenizer_integration"):
+            return BackendError(
+                ErrorCategory.TOKENIZER_MISSING,
+                self.identity,
+                "the native library does not expose the pinned Qwen3 tokenizer API",
+            )
+        if not self._capability("text_generation_api"):
+            return BackendError(
+                ErrorCategory.INFERENCE_UNAVAILABLE,
+                self.identity,
+                "the native library does not expose text-generation streaming",
+            )
+        if not self._capability("official_qwen3_0_6b_checkpoint_validated"):
+            return BackendError(
+                ErrorCategory.MODEL_NOT_READY,
+                self.identity,
+                "the official Qwen3-0.6B checkpoint has not been independently validated",
+            )
+        if not self._capability("tokenizer_assets_provenance_verified"):
+            return BackendError(
+                ErrorCategory.TOKENIZER_MISSING,
+                self.identity,
+                "pinned tokenizer assets have not been independently verified against their upstream revision",
+            )
+        if not self._capability("text_generation"):
+            return BackendError(
+                ErrorCategory.INFERENCE_UNAVAILABLE,
+                self.identity,
+                "native text generation is not enabled for production",
+            )
+        return None
+
+    def _ensure_tokenizer(self, runtime: Any) -> Any:
+        configured = self.config.get("native_tokenizer_path")
+        if not isinstance(configured, str) or not configured.strip():
+            raise BackendError(
+                ErrorCategory.TOKENIZER_MISSING,
+                self.identity,
+                "native_tokenizer_path is empty; configure the pinned local tokenizer asset directory",
+            )
+        path = Path(configured).expanduser()
+        if not path.is_absolute() or not path.is_dir():
+            raise BackendError(
+                ErrorCategory.TOKENIZER_MISSING,
+                self.identity,
+                "native_tokenizer_path must name an existing absolute local asset directory",
+            )
+        normalized_path = os.fspath(path.resolve())
+
+        with self._condition:
+            while self._tokenizer_loading:
+                self._condition.wait()
+            if self._closed:
+                raise BackendError(
+                    ErrorCategory.SESSION_FAILURE,
+                    self.identity,
+                    "native backend has been shut down",
+                )
+            if self._tokenizer is not None and self._tokenizer_path == normalized_path:
+                return self._tokenizer
+            previous = self._tokenizer
+            self._tokenizer = None
+            self._tokenizer_path = None
+            self._tokenizer_loading = True
+
+        try:
+            if previous is not None:
+                previous.close()
+            tokenizer = runtime.load_tokenizer(normalized_path)
+        except Exception as error:  # noqa: BLE001 - translate tokenizer bridge errors
+            wrapped = self._native_error(error, "native tokenizer load failed")
+            if wrapped.category is ErrorCategory.INFERENCE_FAILURE:
+                wrapped.category = ErrorCategory.TOKENIZER_MISSING
+            with self._condition:
+                self._checkpoint_error = wrapped
+                self._tokenizer_loading = False
+                self._condition.notify_all()
+            raise wrapped from error
+
+        with self._condition:
+            self._tokenizer = tokenizer
+            self._tokenizer_path = normalized_path
+            self._checkpoint_error = None
+            self._tokenizer_loading = False
+            self._condition.notify_all()
+            return tokenizer
+
+    def prepare_text_generation(self) -> None:
+        """Load no external runtime; require local assets and all trust gates first."""
+        self.initialize()
+        checkpoint_state, _, checkpoint_error = self._checkpoint_assessment()
+        if checkpoint_error is not None:
+            with self._condition:
+                self._checkpoint_error = checkpoint_error
+            raise checkpoint_error
+        if checkpoint_state != "configured_unverified":
+            raise BackendError(
+                ErrorCategory.MODEL_NOT_READY,
+                self.identity,
+                "native checkpoint is not ready for application text generation",
+            )
+
+        gate_error = self._text_generation_gate_error()
+        if gate_error is not None:
+            raise gate_error
+
+        with self._condition:
+            runtime = self._runtime
+        if runtime is None:
+            raise BackendError(
+                ErrorCategory.RUNTIME_LIBRARY_MISSING,
+                self.identity,
+                "native runtime was not initialized",
+            )
+        self._ensure_tokenizer(runtime)
+        self._ensure_model_for_token_ids()
+        status = self.status(selected=True)
+        if not status.text_generation_ready:
+            raise status._error or BackendError(
+                ErrorCategory.MODEL_NOT_READY,
+                self.identity,
+                "native model and tokenizer did not pass the text-generation readiness check",
+            )
 
     def _ensure_model_for_token_ids(self) -> Any:
         self.initialize()
@@ -902,6 +1030,8 @@ class NativeBackendAdapter:
                 state = "model_partially_initialized"
             elif not token_id_capability:
                 state = "inference_unavailable"
+        if text_ready:
+            state = "ready"
         current_error = self._status_error(state, checkpoint_error, runtime_error)
         if runtime is None and not initializing and runtime_error is None:
             current_error = None
@@ -987,32 +1117,165 @@ class NativeBackendAdapter:
         language: str,
         conversation_id: str | None = None,
     ) -> str:
-        del messages, language, conversation_id
-        self.initialize()
-        status = self.status(selected=True)
-        if status.error_category is not None:
-            raise status._error or BackendError(
-                status.error_category,
+        """Generate a chat reply with the verified native model and tokenizer only."""
+        started = time.perf_counter()
+        self.prepare_text_generation()
+        if not isinstance(messages, list) or any(
+            not isinstance(message, dict)
+            or message.get("role") not in {"user", "assistant", "system"}
+            or not isinstance(message.get("content"), str)
+            for message in messages
+        ):
+            raise BackendError(
+                ErrorCategory.INVALID_INPUT,
                 self.identity,
-                "native backend readiness check failed",
+                "messages must contain role/content text objects",
             )
-        raise BackendError(
-            ErrorCategory.TOKENIZER_MISSING,
-            self.identity,
-            "native text generation is not production-ready; an official checkpoint must be independently verified",
+        maximum = self.config.get("max_new_tokens", 220)
+        if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum <= 0:
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                self.identity,
+                "max_new_tokens must be a positive integer",
+            )
+        language_key = (
+            language if isinstance(language, str) and language in SYSTEM_PROMPTS else "ru"
         )
+        prompt_messages: list[dict[str, str]] = [
+            {"role": "system", "content": SYSTEM_PROMPTS[language_key]}
+        ]
+        prompt_messages.extend(
+            {"role": message["role"], "content": message["content"]}
+            for message in messages[-12:]
+            if message["role"] != "system"
+        )
+        if not any(message["role"] == "user" for message in prompt_messages):
+            raise BackendError(
+                ErrorCategory.INVALID_INPUT,
+                self.identity,
+                "chat generation requires at least one user message",
+            )
+
+        conversation = conversation_id or f"chat-{uuid.uuid4().hex}"
+        self._validate_conversation_id(conversation)
+        request_id = f"chat-{uuid.uuid4().hex}"
+        with self._condition:
+            model = self._model
+            tokenizer = self._tokenizer
+        if model is None or tokenizer is None:
+            raise BackendError(
+                ErrorCategory.MODEL_NOT_READY,
+                self.identity,
+                "native model or tokenizer handle is unavailable after readiness validation",
+            )
+
+        generation: Any | None = None
+        try:
+            try:
+                generation = model.begin_chat_generation(
+                    tokenizer,
+                    prompt_messages,
+                    maximum,
+                    enable_thinking=False,
+                )
+            except Exception as error:  # noqa: BLE001 - map native API boundary errors
+                raise self._native_error(
+                    error, "native chat-generation creation failed"
+                ) from error
+
+            with self._condition:
+                if self._closed:
+                    generation.close()
+                    raise BackendError(
+                        ErrorCategory.SESSION_FAILURE,
+                        self.identity,
+                        "native backend was shut down before chat generation began",
+                    )
+                if request_id in self._active_generations:
+                    generation.close()
+                    raise BackendError(
+                        ErrorCategory.INVALID_INPUT,
+                        self.identity,
+                        "native request identifier is already active",
+                    )
+                self._active_generations[request_id] = (conversation, generation)
+
+            chunks: list[str] = []
+            total_chars = 0
+            try:
+                for chunk in generation:
+                    if not isinstance(chunk, str):
+                        raise BackendError(
+                            ErrorCategory.INFERENCE_FAILURE,
+                            self.identity,
+                            "native text generation returned a non-text chunk",
+                        )
+                    total_chars += len(chunk)
+                    if total_chars > self._MAX_REPLY_CHARS:
+                        generation.cancel()
+                        raise BackendError(
+                            ErrorCategory.INFERENCE_FAILURE,
+                            self.identity,
+                            "native response exceeded the application text-size limit",
+                        )
+                    chunks.append(chunk)
+            except BackendError:
+                raise
+            except Exception as error:  # noqa: BLE001 - expose typed cancellation/errors
+                raise self._native_error(
+                    error, "native chat-generation stream failed"
+                ) from error
+
+            state = getattr(generation, "state", "unknown")
+            if state not in {"completed", "partial"}:
+                if state == "cancelled":
+                    raise BackendError(
+                        ErrorCategory.REQUEST_CANCELLED,
+                        self.identity,
+                        f"native chat request {request_id!r} was cancelled",
+                    )
+                raise BackendError(
+                    ErrorCategory.INFERENCE_FAILURE,
+                    self.identity,
+                    f"native chat generation ended in unexpected state {state!r}",
+                )
+            answer = "".join(chunks).strip()
+            if not answer:
+                raise BackendError(
+                    ErrorCategory.INFERENCE_FAILURE,
+                    self.identity,
+                    "native model returned an empty chat response",
+                )
+            return answer
+        finally:
+            if generation is not None:
+                try:
+                    generation.close()
+                except Exception:
+                    pass
+                with self._condition:
+                    active = self._active_generations.get(request_id)
+                    if active is not None and active[1] is generation:
+                        self._active_generations.pop(request_id, None)
+            with self._condition:
+                self._stream_generation_ms = (
+                    time.perf_counter() - started
+                ) * 1000.0
 
     def close(self) -> None:
         with self._condition:
             if self._closed:
                 return
-            while self._initializing or self._model_loading:
+            while self._initializing or self._model_loading or self._tokenizer_loading:
                 self._condition.wait()
             self._closed = True
             generations = [entry[1] for entry in self._active_generations.values()]
             self._active_generations.clear()
             sessions = [entry[1] for entry in self._sessions.values()]
             self._sessions.clear()
+            tokenizer = self._tokenizer
+            self._tokenizer = None
+            self._tokenizer_path = None
             model = self._model
             self._model = None
             runtime = self._runtime
@@ -1033,6 +1296,14 @@ class NativeBackendAdapter:
                 if first_error is None:
                     first_error = self._native_error(
                         error, "native session shutdown failed"
+                    )
+        if tokenizer is not None:
+            try:
+                tokenizer.close()
+            except Exception as error:  # noqa: BLE001 - continue releasing owned handles
+                if first_error is None:
+                    first_error = self._native_error(
+                        error, "native tokenizer shutdown failed"
                     )
         if model is not None:
             try:

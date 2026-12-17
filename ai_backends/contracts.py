@@ -30,8 +30,8 @@ class ErrorCategory(str, Enum):
 
 _PUBLIC_MESSAGES: dict[ErrorCategory, tuple[str, str]] = {
     ErrorCategory.CONFIGURATION_INVALID: (
-        "Backend configuration is invalid. Choose Python, Native, auto, Ollama, or Transformers.",
-        "Настройка бэкенда некорректна. Выберите Python, Native, auto, Ollama или Transformers.",
+        "Native backend configuration is invalid. External inference backends are disabled.",
+        "Настройка нативного бэкенда некорректна. Внешние inference-бэкенды отключены.",
     ),
     ErrorCategory.BACKEND_UNAVAILABLE: (
         "The selected AI backend is unavailable.",
@@ -64,10 +64,10 @@ _PUBLIC_MESSAGES: dict[ErrorCategory, tuple[str, str]] = {
         "Проверенная production-модель Qwen3-0.6B не готова к генерации текста.",
     ),
     ErrorCategory.TOKENIZER_MISSING: (
-        "Native text generation is unavailable: tokenizer integration and text decoding "
-        "are not exposed by the current native API.",
-        "Нативная генерация текста недоступна: текущий native API не предоставляет "
-        "интеграцию токенизатора и декодирование текста.",
+        "Native text generation is locked: configure the pinned tokenizer assets and "
+        "complete independent provenance verification.",
+        "Нативная генерация текста заблокирована: настройте закреплённые файлы токенизатора "
+        "и завершите независимую проверку их происхождения.",
     ),
     ErrorCategory.INFERENCE_UNAVAILABLE: (
         "The selected backend does not provide the inference capability required by this request.",
@@ -94,8 +94,8 @@ _PUBLIC_MESSAGES: dict[ErrorCategory, tuple[str, str]] = {
         "Запрос нативной генерации токенов отменён.",
     ),
     ErrorCategory.OPERATION_IN_PROGRESS: (
-        "Another token poll is already in progress for this generation request.",
-        "Для этого запроса генерации уже выполняется другой опрос токена.",
+        "Another poll is already in progress for this generation request.",
+        "Для этого запроса генерации уже выполняется другой опрос.",
     ),
     ErrorCategory.RESOURCE_EXHAUSTION: (
         "The backend ran out of available memory or another required resource.",

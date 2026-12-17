@@ -1,22 +1,21 @@
-"""Experimental ctypes bridge for the native Qwen3 C ABI.
+"""ctypes bridge for the bundled J.A.R.V.I.S. native Qwen3 C ABI.
 
-The ``NativeBackendAdapter`` uses this bridge only when the application
-explicitly selects Native. The existing Python backend remains the default.
-It looks up an installed library through an explicit path, environment setting,
-or platform search path; it loads only local checkpoint and tokenizer assets.
-It never builds/downloads assets. Tokenizer and text-stream APIs are optional,
-experimental features; production readiness remains gated on an independently
-verified official checkpoint.
+The application uses only this inference runtime. The library is loaded from an
+explicit local path, ``JARVIS_NATIVE_LIBRARY``, or beside this bridge in the
+packaged application; unrelated system libraries and external inference services
+are never selected. Model and tokenizer assets must be local and pass the native
+readiness/provenance gates. This module never builds or downloads artifacts.
 """
 
 from __future__ import annotations
 
 import ctypes
-import ctypes.util
 import json
 import os
+import sys
 import threading
 import weakref
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -349,6 +348,29 @@ class Logits:
         return self.values[(batch * sequence_length + sequence) * vocab_size + token]
 
 
+def _bundled_library_path() -> Path | None:
+    """Find the shared library copied beside bridge.py by the release freezer."""
+    if os.name == "nt":
+        names = ("jarvis_native.dll", "libjarvis_native.dll")
+    elif sys.platform == "darwin":
+        names = ("libjarvis_native.dylib", "jarvis_native.dylib")
+    else:
+        names = ("libjarvis_native.so", "libjarvis_native.so.0", "jarvis_native.so")
+    package_directory = Path(__file__).resolve().parent
+    search_directories = [package_directory]
+    if not getattr(sys, "frozen", False):
+        # ``--native-only`` and source builds stage a stable local copy here.
+        search_directories.append(
+            package_directory.parent / "build" / "native-runtime-package"
+        )
+    for directory in search_directories:
+        for name in names:
+            candidate = directory / name
+            if candidate.is_file():
+                return candidate
+    return None
+
+
 def _load_library(library_path: os.PathLike[str] | str | None) -> ctypes.CDLL:
     selected: str | None
     if library_path is not None:
@@ -356,10 +378,12 @@ def _load_library(library_path: os.PathLike[str] | str | None) -> ctypes.CDLL:
     else:
         selected = os.environ.get("JARVIS_NATIVE_LIBRARY")
         if not selected:
-            selected = ctypes.util.find_library("jarvis_native")
+            bundled = _bundled_library_path()
+            selected = os.fspath(bundled) if bundled is not None else None
     if not selected:
         raise NativeLibraryUnavailableError(
-            "native library not found; pass library_path or set JARVIS_NATIVE_LIBRARY"
+            "bundled native library not found; configure native_library or set "
+            "JARVIS_NATIVE_LIBRARY to a local jarvis_native shared library"
         )
     try:
         library = ctypes.CDLL(selected)
@@ -619,11 +643,12 @@ def _marshal_token_ids(values: Iterable[int], name: str) -> tuple[list[int], Any
 
 
 class ExperimentalNativeRuntime:
-    """Opt-in owner for the native runtime, one model, and its sessions.
+    """Owner for the native runtime, one model, tokenizers, and sessions.
 
-    ``library_path`` or ``JARVIS_NATIVE_LIBRARY`` must identify a previously
-    built shared library. No build, download, tokenizer, or model fallback is
-    attempted. The legacy Python brain does not construct this class.
+    ``library_path`` or ``JARVIS_NATIVE_LIBRARY`` may identify a developer-built
+    library; packaged releases load the shared library beside this bridge module.
+    The bridge never builds or downloads artifacts and never invokes another
+    inference runtime.
     """
 
     def __init__(

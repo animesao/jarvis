@@ -1,40 +1,75 @@
-"""Legacy Ollama/Transformers implementation behind the shared backend contract."""
+"""Legacy Ollama/Transformers implementation retained for migration tests only.
 
+The application orchestrator does not select or construct this adapter. Production
+inference uses :mod:`ai_backends.native_backend`; this module remains temporarily
+available to preserve the public provider test suite during the migration.
+"""
 from __future__ import annotations
 
+import ipaddress
 import json
 import threading
 import time
 import urllib.request
-from typing import Sequence
+from collections.abc import Sequence
+from urllib.parse import urlsplit
+
+from agent_tools import AgentToolRegistry, WebToolError
 
 from .contracts import BackendError, BackendStatus, ErrorCategory
+from .prompts import SYSTEM_PROMPTS
 
 
-SYSTEM_PROMPTS = {
+class _NoOllamaRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Keep loopback chat requests from redirecting their payload elsewhere."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+_OLLAMA_TOOL_RULES = {
     "ru": (
-        "Ты — Джарвис, персональный ассистент в стиле J.A.R.V.I.S. "
-        "Отвечай ТОЛЬКО на русском языке, простыми короткими предложениями "
-        "(1-2 предложения) строго по существу вопроса, с лёгкой иронией помощника. "
-        "Общаешься голосом: без Markdown, без списков, без выдуманных фактов и чисел."
+        "Если нужны свежие сведения, используй только инструменты web_search/web_fetch, "
+        "доступные в этой сессии. Если инструмент сообщил об ошибке, скажи, что проверить "
+        "сведения не удалось; не угадывай."
     ),
     "en": (
-        "You are J.A.R.V.I.S., a personal assistant in the style of Tony Stark's AI. "
-        "Answer ONLY in English, in simple short sentences (1-2 sentences), "
-        "strictly to the point, with a hint of a loyal aide's wit. "
-        "You speak aloud: no Markdown, no lists, no invented facts or numbers."
+        "When fresh information is needed, use only the web_search/web_fetch tools "
+        "available in this session. If a tool reports an error, state that the information "
+        "could not be checked; do not guess."
+    ),
+}
+_TRANSFORMERS_TOOL_RULES = {
+    "ru": (
+        "Если свежие сведения не получены навыком приложения, скажи, что сейчас не можешь "
+        "их подтвердить; не угадывай."
+    ),
+    "en": (
+        "If fresh information was not provided by an application skill, say you cannot "
+        "verify it right now; do not guess."
     ),
 }
 
 
 class PythonBackendAdapter:
-    """Python backend preserving the existing Ollama/Transformers provider paths."""
+    """Legacy adapter retained for direct regression tests, not app selection."""
 
     identity = "python"
+    _MAX_TOOL_ROUNDS = 2
+    _MAX_TOOL_CALLS = 3
 
-    def __init__(self, config: dict, provider_preference: str = "auto") -> None:
+    def __init__(
+        self,
+        config: dict,
+        provider_preference: str = "auto",
+        tool_registry: AgentToolRegistry | None = None,
+    ) -> None:
         self.config = config
         self.provider_preference = provider_preference
+        self._tool_registry = tool_registry if tool_registry is not None else AgentToolRegistry()
+        self._ollama_opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoOllamaRedirectHandler()
+        )
         self._condition = threading.Condition(threading.RLock())
         self._provider: str | None = None
         self._model = None
@@ -65,24 +100,59 @@ class PythonBackendAdapter:
 
     @property
     def ollama_url(self) -> str:
-        return self.config.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+        value = self.config.get("ollama_url", "http://127.0.0.1:11434")
+        return value.rstrip("/") if isinstance(value, str) else ""
+
+    @staticmethod
+    def _is_local_ollama_url(value: str) -> bool:
+        if not isinstance(value, str) or not value:
+            return False
+        try:
+            parsed = urlsplit(value)
+            host = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            return False
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not host
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or (port is not None and port == 0)
+        ):
+            return False
+        host = host.rstrip(".").lower()
+        if host == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return False
 
     def _http_json(
         self, path: str, payload: dict | None = None, timeout: float = 5.0
     ) -> dict:
-        url = self.ollama_url + path
+        base_url = self.ollama_url
+        if not self._is_local_ollama_url(base_url):
+            raise OSError("local-only mode refuses a non-loopback Ollama endpoint")
+        url = base_url + path
         if payload is None:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
+            with self._ollama_opener.open(url, timeout=timeout) as response:
                 return json.load(response)
         data = json.dumps(payload).encode("utf-8")
         request = urllib.request.Request(
             url, data=data, headers={"Content-Type": "application/json"}
         )
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with self._ollama_opener.open(request, timeout=timeout) as response:
             return json.load(response)
 
     def _ollama_ready(self) -> tuple[bool, str | None]:
-        """Return whether Ollama has the configured model and a safe diagnostic."""
+        """Return whether the configured local Ollama has the requested model."""
+        if not self._is_local_ollama_url(self.ollama_url):
+            return False, "Local-only mode requires an Ollama loopback URL"
         try:
             self._http_json("/api/version", timeout=2)
         except Exception:  # noqa: BLE001 - preserve the existing provider probe behavior
@@ -151,9 +221,11 @@ class PythonBackendAdapter:
                 name = self.config.get(
                     "hf_model", "HuggingFaceTB/SmolLM2-135M-Instruct"
                 )
-                tokenizer = AutoTokenizer.from_pretrained(name)
+                tokenizer = AutoTokenizer.from_pretrained(
+                    name, local_files_only=True
+                )
                 model = AutoModelForCausalLM.from_pretrained(
-                    name, torch_dtype=torch.float32
+                    name, torch_dtype=torch.float32, local_files_only=True
                 )
                 model.eval()
                 provider = "transformers"
@@ -170,7 +242,7 @@ class PythonBackendAdapter:
         except BackendError as error:
             self._finish_failed_initialization(error, started)
             raise
-        except Exception as error:  # noqa: BLE001 - retain diagnostic while exposing a safe category
+        except Exception as error:
             wrapped = BackendError(
                 ErrorCategory.BACKEND_UNAVAILABLE,
                 self.identity,
@@ -188,25 +260,121 @@ class PythonBackendAdapter:
             self._error = error
             self._condition.notify_all()
 
-    def _system(self, language: str) -> str:
-        return SYSTEM_PROMPTS.get(language, SYSTEM_PROMPTS["ru"])
+    def _system(self, language: str, *, tools_available: bool = False) -> str:
+        language_key = language if language in {"ru", "en"} else "ru"
+        prompt = SYSTEM_PROMPTS[language_key]
+        rules = _OLLAMA_TOOL_RULES if tools_available else _TRANSFORMERS_TOOL_RULES
+        return f"{prompt} {rules[language_key]}"
+
+    def _ollama_tool_schemas(self) -> list[dict]:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": schema["name"],
+                    "description": schema["description"],
+                    "parameters": schema["parameters"],
+                },
+            }
+            for schema in self._tool_registry.schemas()
+        ]
+
+    def _invoke_ollama_tool(self, call: object) -> tuple[str, dict]:
+        if not isinstance(call, dict):
+            return "unknown_tool", {"error": "Invalid tool call."}
+        function = call.get("function")
+        if not isinstance(function, dict):
+            return "unknown_tool", {"error": "Invalid tool call."}
+        name = function.get("name")
+        tool_name = name if isinstance(name, str) else "unknown_tool"
+        arguments = function.get("arguments", {})
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except json.JSONDecodeError:
+                return tool_name, {"error": "Tool arguments must be a JSON object."}
+        if not isinstance(arguments, dict):
+            return tool_name, {"error": "Tool arguments must be a JSON object."}
+        try:
+            result = self._tool_registry.invoke(tool_name, arguments)
+        except WebToolError as error:
+            return tool_name, {"error": str(error)[:500]}
+        except Exception:  # noqa: BLE001 - never expose tool internals to the model or user
+            return tool_name, {"error": "Tool execution failed safely."}
+        return tool_name, {"result": result}
 
     def _reply_ollama(self, messages: list[dict], language: str) -> str:
-        payload = {
-            "model": self.config.get("model", "qwen3:0.6b"),
-            "messages": [{"role": "system", "content": self._system(language)}]
-            + messages,
-            "stream": False,
-            "think": False,
-            "options": {
-                "temperature": float(self.config.get("temperature", 0.7)),
-                "top_p": float(self.config.get("top_p", 0.9)),
-                "repeat_penalty": float(self.config.get("repetition_penalty", 1.1)),
-                "num_predict": int(self.config.get("max_new_tokens", 220)),
+        tools = self._ollama_tool_schemas()
+        conversation = [
+            {
+                "role": "system",
+                "content": self._system(language, tools_available=bool(tools)),
             },
-        }
-        response = self._http_json("/api/chat", payload, timeout=300)
-        return (response.get("message", {}).get("content") or "").strip()
+            *messages,
+        ]
+        calls_used = 0
+        last_content = ""
+        for _round in range(self._MAX_TOOL_ROUNDS + 1):
+            payload = {
+                "model": self.config.get("model", "qwen3:0.6b"),
+                "messages": conversation,
+                "tools": tools,
+                "stream": False,
+                "think": False,
+                "options": {
+                    "temperature": float(self.config.get("temperature", 0.7)),
+                    "top_p": float(self.config.get("top_p", 0.9)),
+                    "repeat_penalty": float(self.config.get("repetition_penalty", 1.1)),
+                    "num_predict": int(self.config.get("max_new_tokens", 220)),
+                },
+            }
+            response = self._http_json("/api/chat", payload, timeout=300)
+            message = response.get("message") if isinstance(response, dict) else None
+            if not isinstance(message, dict):
+                raise TypeError("Ollama returned an invalid chat response")
+            content = message.get("content")
+            last_content = content.strip() if isinstance(content, str) else ""
+            tool_calls = message.get("tool_calls")
+            if not isinstance(tool_calls, list) or not tool_calls:
+                return last_content
+            if _round >= self._MAX_TOOL_ROUNDS:
+                return (
+                    "Не удалось завершить вызов инструмента."
+                    if language == "ru"
+                    else "The tool request could not be completed."
+                )
+
+            conversation.append({
+                "role": "assistant",
+                "content": last_content,
+                "tool_calls": tool_calls,
+            })
+            for call in tool_calls:
+                if calls_used >= self._MAX_TOOL_CALLS:
+                    function = call.get("function", {}) if isinstance(call, dict) else {}
+                    name = function.get("name") if isinstance(function, dict) else None
+                    tool_name = name if isinstance(name, str) else "unknown_tool"
+                    tool_result = {"error": "Per-request tool-call limit reached."}
+                else:
+                    tool_name, tool_result = self._invoke_ollama_tool(call)
+                    calls_used += 1
+                serialized = json.dumps(tool_result, ensure_ascii=False)
+                if len(serialized) > 20_000:
+                    serialized = json.dumps(
+                        {"error": "Tool result exceeded the response limit."}
+                    )
+                conversation.append({
+                    "role": "tool",
+                    "tool_name": tool_name,
+                    "content": serialized,
+                })
+
+        if last_content:
+            return last_content
+        return (
+            "Не удалось завершить вызов инструмента."
+            if language == "ru" else "The tool request could not be completed."
+        )
 
     def _render(self, messages: list[dict], language: str) -> str:
         with self._condition:
@@ -293,7 +461,7 @@ class PythonBackendAdapter:
             return result
         except BackendError:
             raise
-        except Exception as error:  # noqa: BLE001 - don't leak provider internals to clients
+        except Exception as error:
             raise BackendError(
                 ErrorCategory.INFERENCE_FAILURE,
                 self.identity,
@@ -367,4 +535,4 @@ class PythonBackendAdapter:
             self._error = None
 
 
-__all__ = ["PythonBackendAdapter", "SYSTEM_PROMPTS"]
+__all__ = ["SYSTEM_PROMPTS", "PythonBackendAdapter"]

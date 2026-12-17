@@ -43,7 +43,7 @@ class LinuxPackageTests(unittest.TestCase):
             self.assertIn("Package: jarvis", metadata)
             self.assertIn("Version: 1.2.3", metadata)
             self.assertIn("Architecture: amd64", metadata)
-            self.assertIn("Depends: libc6 (>= 2.35), libportaudio2", metadata)
+            self.assertIn("Depends: libc6 (>= 2.35), libportaudio2, libstdc++6", metadata)
             self.assertIn("./opt/jarvis/JARVIS", contents)
             self.assertIn("./usr/bin/jarvis", contents)
             self.assertIn("./usr/share/applications/jarvis.desktop", contents)

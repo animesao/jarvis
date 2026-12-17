@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from setup_assets import require_distribution_approval, verify_assets
+from setup_assets import require_distribution_approval, verify_assets  # noqa: E402
 
 PORTAUDIO_COMMIT = "147dd722548358763a8b649b3e4b41dfffbcfbb6"
 PORTAUDIO_SHA256 = "ba87724cbd6e2bb643fdcdafc50b6ba43881734fa5d106a730db75c5dd729a06"
@@ -110,6 +110,76 @@ def _build_windows_portaudio() -> tuple[Path, Path]:
     return candidates[0], license_file
 
 
+def _build_native_runtime() -> Path:
+    """Compile and stage the sole inference library for PyInstaller packaging."""
+    cmake = shutil.which("cmake")
+    if cmake is None:
+        raise RuntimeError(
+            "CMake 3.20 or newer is required to build neural_runtime; "
+            "the application does not use an external inference runtime"
+        )
+    build_dir = ROOT / "build" / "native-runtime-release"
+    package_dir = ROOT / "build" / "native-runtime-package"
+    package_dir.mkdir(parents=True, exist_ok=True)
+    if sys.platform.startswith("win"):
+        library_name = "jarvis_native.dll"
+    elif sys.platform == "darwin":
+        library_name = "libjarvis_native.dylib"
+    else:
+        library_name = "libjarvis_native.so"
+
+    configure_command = [
+        cmake,
+        "-S", str(ROOT / "neural_runtime"),
+        "-B", str(build_dir),
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DJARVIS_BUILD_TESTS=OFF",
+        "-DJARVIS_BUILD_BENCHMARKS=OFF",
+    ]
+    if os.name == "nt":
+        # The system VC runtime is not an installer prerequisite on Windows.
+        configure_command.append("-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded")
+    subprocess.run(configure_command, check=True)
+    subprocess.run(
+        [
+            cmake, "--build", str(build_dir), "--config", "Release",
+            "--target", "jarvis_native", "--parallel", "2",
+        ],
+        check=True,
+    )
+
+    candidates: list[Path] = []
+    for candidate_name in (
+        library_name,
+        "libjarvis_native.so.0",
+        "libjarvis_native.so.0.1.0",
+    ):
+        candidates.extend(
+            candidate for candidate in build_dir.rglob(candidate_name)
+            if candidate.is_file()
+        )
+    if not candidates:
+        raise FileNotFoundError(
+            f"CMake completed but did not produce {library_name} under {build_dir}"
+        )
+    source = candidates[0].resolve()
+    staged = package_dir / library_name
+    shutil.copy2(source, staged)
+
+    # ABI/runtime smoke test only; this deliberately loads no checkpoint and
+    # cannot mark the model or tokenizer as production-ready.
+    from neural_runtime.bridge import ExperimentalNativeRuntime
+
+    runtime = ExperimentalNativeRuntime(library_path=staged)
+    try:
+        capabilities = runtime.capabilities
+        if not isinstance(capabilities, dict):
+            raise RuntimeError("neural_runtime returned malformed capability data")
+    finally:
+        runtime.close()
+    return staged
+
+
 def _check_assets() -> None:
     # Technical byte identity and voice redistribution permission are separate
     # gates. The bundle must pass both before the existence sanity checks.
@@ -139,12 +209,27 @@ def _check_assets() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--portaudio-only",
         action="store_true",
         help="build the checksum-pinned Windows audio DLL without freezing the app",
     )
+    modes.add_argument(
+        "--native-only",
+        action="store_true",
+        help="build and ABI-smoke-test neural_runtime without freezing the app",
+    )
     args = parser.parse_args()
+    if args.native_only:
+        try:
+            native_library = _build_native_runtime()
+        except (FileNotFoundError, OSError, RuntimeError,
+                subprocess.CalledProcessError) as error:
+            print(error, file=sys.stderr)
+            return 2
+        print(f"Native inference library ready for packaging: {native_library}")
+        return 0
     if args.portaudio_only:
         if not sys.platform.startswith("win"):
             print("The PortAudio DLL build is Windows-only.", file=sys.stderr)
@@ -167,6 +252,7 @@ def main() -> int:
 
     try:
         _check_assets()
+        native_library = _build_native_runtime()
         import PyInstaller.__main__
         windows_portaudio = _build_windows_portaudio() if sys.platform.startswith("win") else None
     except (FileNotFoundError, ImportError, OSError, ValueError, RuntimeError,
@@ -189,6 +275,8 @@ def main() -> int:
         "--add-data", f"{ROOT / 'config.json'}{separator}.",
         "--add-data", f"{ROOT / 'VERSION'}{separator}.",
         "--add-data", f"{ASSETS}{separator}assets",
+        "--add-data", f"{ROOT / 'neural_runtime' / 'qwen3_checkpoint_artifacts.json'}{separator}neural_runtime",
+        "--add-binary", f"{native_library}{separator}neural_runtime",
         "--collect-data", "piper_tts",
         "--collect-binaries", "piper_tts",
         "--collect-all", "onnxruntime",
