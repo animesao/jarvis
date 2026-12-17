@@ -163,13 +163,24 @@ def _write_fixture_output(directory: Path) -> tuple[Path, dict]:
         payload = piper_files[spec["asset_id"]]
         metadata = revision["files"][spec["asset_id"]]
         final_host = "cdn-lfs.huggingface.co" if spec["role"] == "model" else "huggingface.co"
+        redirect_chain = (
+            ({
+                "status": 302,
+                "from_scheme": "https",
+                "from_host": "huggingface.co",
+                "to_scheme": "https",
+                "to_host": final_host,
+            },)
+            if final_host != "huggingface.co"
+            else ()
+        )
         result = bootstrap.DownloadResult(
             size_bytes=len(payload),
             sha256=hashlib.sha256(payload).hexdigest(),
             final_scheme="https",
             final_host=final_host,
             publisher_sha256=None,
-            redirect_chain=(),
+            redirect_chain=redirect_chain,
         )
         records.append(bootstrap._build_piper_asset_record(spec, path, revision, api_sources, result))
 
@@ -529,7 +540,19 @@ class ReportVerificationTests(unittest.TestCase):
             ["ru_RU-denis-medium", "en_US-joe-medium"],
         )
         self.assertTrue(all(item["reference"] == bootstrap.PIPER_COMMERCIAL_USE_URL for item in guidance))
+        piper_model = next(item for item in report["assets"] if item["asset_id"] == "piper_ru_model")
+        self.assertEqual(
+            piper_model["upstream_metadata"]["download_redirect_chain"][0]["to_host"],
+            "cdn-lfs.huggingface.co",
+        )
         self.assertEqual((bootstrap.PROJECT_ROOT / "assets").exists(), before_assets)
+
+    def test_report_rejects_untrusted_or_incoherent_piper_redirect_chains(self) -> None:
+        report = bootstrap._read_report(self.output / bootstrap.REPORT_FILENAME)
+        piper_model = next(item for item in report["assets"] if item["asset_id"] == "piper_ru_model")
+        piper_model["upstream_metadata"]["download_redirect_chain"][0]["to_host"] = "evil.example"
+        with self.assertRaisesRegex(bootstrap.BootstrapIntegrityError, "not a coherent official HTTPS hop"):
+            bootstrap._validate_report_shape(report)
 
     def test_report_rejects_modified_files_report_hashes_and_missing_files(self) -> None:
         piper_model = self.output / "ru_RU-denis-medium.onnx"
@@ -652,8 +675,24 @@ class DownloadWorkflowTests(unittest.TestCase):
                 bootstrap.PIPER_MAX_BYTES.get(next((s["role"] for s in bootstrap.PIPER_SPECS if s["filename"] == destination.name), "model"), bootstrap.MAX_DOWNLOAD_BYTES),
             ),
         )
-        host = "alphacephei.com" if "alphacephei.com" in url else "cdn-lfs.huggingface.co"
-        return bootstrap.DownloadResult(size, digest, "https", host, None, ())
+        if "alphacephei.com" in url:
+            host = "alphacephei.com"
+            redirect_chain = ()
+        else:
+            piper_spec = next(item for item in bootstrap.PIPER_SPECS if item["filename"] == destination.name)
+            host = "cdn-lfs.huggingface.co" if piper_spec["role"] == "model" else "huggingface.co"
+            redirect_chain = (
+                ({
+                    "status": 302,
+                    "from_scheme": "https",
+                    "from_host": "huggingface.co",
+                    "to_scheme": "https",
+                    "to_host": host,
+                },)
+                if host != "huggingface.co"
+                else ()
+            )
+        return bootstrap.DownloadResult(size, digest, "https", host, None, redirect_chain)
 
     def test_full_workflow_publishes_only_after_all_eight_assets_and_report_verify(self) -> None:
         before_assets = (bootstrap.PROJECT_ROOT / "assets").exists()

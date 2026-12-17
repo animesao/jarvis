@@ -45,8 +45,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
-TOOL_VERSION = "1.0"
-REPORT_SCHEMA_VERSION = 1
+TOOL_VERSION = "1.1"
+REPORT_SCHEMA_VERSION = 2
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REPORT_FILENAME = "bootstrap-report.json"
 
@@ -1664,6 +1664,7 @@ def _build_piper_asset_record(
             "xet_hash": metadata["xet_hash"],
             "git_blob_id": metadata["git_blob_id"],
             "last_commit_sha": metadata["last_commit_sha"],
+            "download_redirect_chain": list(result.redirect_chain),
         },
         commit=revision["commit_sha"],
     )
@@ -1930,14 +1931,75 @@ def _validate_report_shape(report: Mapping[str, Any]) -> None:
             if record["digest_provenance"] not in allowed_basis:
                 raise BootstrapIntegrityError(f"{asset_id} has an unsupported Piper digest basis")
             metadata = record["upstream_metadata"]
-            if metadata.get("repo_path") != spec["repo_path"]:
-                raise BootstrapIntegrityError(f"{asset_id} API metadata does not identify the selected path")
+            _check_exact_keys(
+                metadata,
+                {
+                    "revision_api_url", "repo_path", "storage_kind", "reported_size_bytes",
+                    "raw_reported_size_bytes", "lfs_size_bytes", "lfs_oid", "lfs_sha256",
+                    "xet_hash", "git_blob_id", "last_commit_sha", "download_redirect_chain",
+                },
+                f"{asset_id} upstream metadata",
+            )
+            if (
+                metadata["revision_api_url"] != _upstream_piper_metadata_url(record["source_revision"])
+                or metadata["repo_path"] != spec["repo_path"]
+                or metadata["storage_kind"] not in {"git-lfs", "xet", "git-blob", "unknown"}
+            ):
+                raise BootstrapIntegrityError(f"{asset_id} API metadata does not identify the selected path and revision")
             upstream_sha = metadata.get("lfs_sha256")
             if upstream_sha is not None and upstream_sha != record["sha256"]:
                 raise BootstrapIntegrityError(f"{asset_id} LFS metadata SHA-256 conflicts with measured bytes")
             upstream_size = metadata.get("reported_size_bytes")
             if upstream_size is not None and upstream_size != record["size_bytes"]:
                 raise BootstrapIntegrityError(f"{asset_id} API size metadata conflicts with measured bytes")
+            for size_key in ("reported_size_bytes", "raw_reported_size_bytes", "lfs_size_bytes"):
+                value = metadata[size_key]
+                if value is not None and not _positive_int(value):
+                    raise BootstrapIntegrityError(f"{asset_id} has invalid upstream {size_key}")
+            if metadata["lfs_size_bytes"] is not None and metadata["lfs_size_bytes"] != record["size_bytes"]:
+                raise BootstrapIntegrityError(f"{asset_id} LFS size metadata conflicts with measured bytes")
+            if metadata["lfs_oid"] is not None and (
+                not isinstance(metadata["lfs_oid"], str)
+                or re.fullmatch(r"(?:sha256:)?[0-9a-fA-F]{64}", metadata["lfs_oid"]) is None
+            ):
+                raise BootstrapIntegrityError(f"{asset_id} has malformed upstream LFS object metadata")
+            if metadata["xet_hash"] is not None and (
+                not isinstance(metadata["xet_hash"], str) or not metadata["xet_hash"].strip()
+            ):
+                raise BootstrapIntegrityError(f"{asset_id} has malformed upstream Xet metadata")
+            if metadata["git_blob_id"] is not None and (
+                not isinstance(metadata["git_blob_id"], str)
+                or re.fullmatch(r"[0-9a-fA-F]{40,64}", metadata["git_blob_id"]) is None
+            ):
+                raise BootstrapIntegrityError(f"{asset_id} has malformed upstream Git blob metadata")
+            last_commit = metadata["last_commit_sha"]
+            if last_commit is not None and not _full_commit(last_commit):
+                raise BootstrapIntegrityError(f"{asset_id} has malformed upstream file commit metadata")
+            redirect_chain = metadata["download_redirect_chain"]
+            if not isinstance(redirect_chain, list) or len(redirect_chain) > _SafeRedirectHandler.max_redirections:
+                raise BootstrapIntegrityError(f"{asset_id} has malformed or excessive download redirects")
+            previous_host = urllib.parse.urlsplit(record["source_url"]).hostname
+            for redirect in redirect_chain:
+                _check_exact_keys(
+                    redirect,
+                    {"status", "from_scheme", "from_host", "to_scheme", "to_host"},
+                    f"{asset_id} download redirect",
+                )
+                if (
+                    type(redirect["status"]) is not int
+                    or not 300 <= redirect["status"] < 400
+                    or redirect["from_scheme"] != "https"
+                    or redirect["to_scheme"] != "https"
+                    or redirect["from_host"] != previous_host
+                    or not isinstance(redirect["to_host"], str)
+                    or redirect["to_host"] != redirect["to_host"].lower()
+                    or not _host_is_within(redirect["from_host"], OFFICIAL_DOMAINS["huggingface"])
+                    or not _host_is_within(redirect["to_host"], OFFICIAL_DOMAINS["huggingface"])
+                ):
+                    raise BootstrapIntegrityError(f"{asset_id} download redirect is not a coherent official HTTPS hop")
+                previous_host = redirect["to_host"]
+            if previous_host != record["final_source_host"]:
+                raise BootstrapIntegrityError(f"{asset_id} download redirect chain does not end at the measured final host")
 
     if set(records) != set(SPEC_BY_ID):
         raise BootstrapIntegrityError("bootstrap report does not contain all eight selected asset IDs")

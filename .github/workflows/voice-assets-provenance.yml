@@ -139,6 +139,7 @@ jobs:
                       f"; lfs_sha256={metadata.get('lfs_sha256')}"
                       f"; xet_hash={metadata.get('xet_hash')}"
                       f"; git_blob_id={metadata.get('git_blob_id')}"
+                      f"; redirect_chain={','.join(redirect['from_host'] + '->' + redirect['to_host'] for redirect in metadata.get('download_redirect_chain', [])) or 'none'}"
                   )
               elif asset_id.startswith("vosk_"):
                   structure = item["structure_validation"]
