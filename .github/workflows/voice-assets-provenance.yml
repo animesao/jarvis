@@ -101,6 +101,12 @@ jobs:
           def markdown(value):
               return html.escape(plain(value), quote=True).replace("|", "&#124;")
 
+          def audit_paths(values):
+              return ",".join(
+                  plain(item.get("path") if isinstance(item, dict) else item)
+                  for item in values
+              )
+
           def command_escape(value):
               return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
@@ -140,9 +146,9 @@ jobs:
                   note += (
                       f"; model_root={structure.get('expected_model_root')}"
                       f"; member_count={structure.get('member_count')}"
-                      f"; required_model_files={','.join(structure.get('required_model_files', []))}"
-                      f"; license_notice_files={','.join(structure.get('license_notice_attribution_files', []))}"
-                      f"; documentation_files={','.join(structure.get('documentation_files', []))}"
+                      f"; required_model_files={audit_paths(structure.get('required_model_files', []))}"
+                      f"; license_notice_files={audit_paths(structure.get('license_notice_attribution_files', []))}"
+                      f"; documentation_files={audit_paths(structure.get('documentation_files', []))}"
                       f"; publisher_digest_observation={metadata.get('publisher_digest_observation')}"
                   )
               if asset_id in {"piper_ru_card", "piper_en_card"}:
