@@ -99,9 +99,43 @@ jobs:
     name: Release CI checks
     uses: ./.github/workflows/ci.yml
 
+  voice-assets-preflight:
+    name: Verify voice asset release eligibility
+    needs: validate-release
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Require a verified and distribution-approved voice asset lock
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+
+          from setup_assets import AssetError, require_distribution_approval
+
+          try:
+              require_distribution_approval()
+          except AssetError as error:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  print("## Installer build blocked before dependency installation", file=summary)
+                  print("", file=summary)
+                  print("The voice asset lock did not pass release eligibility checks. "
+                        "See the preflight log for the reason. This also applies to manual dry runs.",
+                        file=summary)
+              sys.exit(f"Voice asset release preflight failed: {error}")
+          PY
+
   build-installers:
     name: Build · ${{ matrix.os }}
-    needs: [validate-release, test-release]
+    needs: [validate-release, test-release, voice-assets-preflight]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -149,14 +183,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-release.txt
-
-      - name: Require voice asset distribution approval on Linux
-        if: runner.os == 'Linux'
-        run: .venv/bin/python -c "from setup_assets import require_distribution_approval; require_distribution_approval()"
-
-      - name: Require voice asset distribution approval on Windows
-        if: runner.os == 'Windows'
-        run: python -c "from setup_assets import require_distribution_approval; require_distribution_approval()"
 
       - name: Download and verify locked offline voice assets on Linux
         if: runner.os == 'Linux'

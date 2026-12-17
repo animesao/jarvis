@@ -190,3 +190,9 @@ archive. The current workflow does not publish this candidate. Keep the asset
 lock blocked until provenance and redistribution approvals are independently
 recorded; a checksum, a source notice, or an engine license is not approval
 for voice weights.
+
+Both tagged releases and manual installer dry runs now check the voice asset
+lock in a shared release preflight. If the lock is blocked or redistribution
+is not approved, the workflow reports the reason in the preflight log and
+skips both installer builders before package installation. Release CI tests
+still run independently. A manual dry run is not a way to bypass the gate.
