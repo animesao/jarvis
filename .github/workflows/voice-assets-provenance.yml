@@ -2,6 +2,15 @@ name: Voice asset provenance capture
 
 on:
   workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful main-branch voice provenance run that uploaded the report
+        required: false
+        type: string
+      artifact_id:
+        description: voice-assets-bootstrap-report artifact ID from source_run_id
+        required: false
+        type: string
   push:
     paths:
       - ".github/workflows/voice-assets-provenance.yml"
@@ -17,6 +26,7 @@ concurrency:
 
 jobs:
   capture:
+    if: ${{ github.event_name == 'push' || inputs.artifact_id == '' }}
     name: Acquire and verify official source evidence
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -222,3 +232,39 @@ jobs:
           if target.parent == root and target.name == "voice-assets-bootstrap":
               shutil.rmtree(target, ignore_errors=True)
           PY
+
+  verify-existing-report:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.artifact_id != '' }}
+    name: Independently validate a stored provenance report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out verifier without persisting credentials
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Verify artifact digest, provenance report schema, and records
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: https://api.github.com
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_ARTIFACT_ID: ${{ inputs.artifact_id }}
+          VERIFIED_REPORT: ${{ runner.temp }}/verified-voice-assets.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/verify_voice_asset_artifact.py \
+            --run-id "$SOURCE_RUN_ID" \
+            --artifact-id "$SOURCE_ARTIFACT_ID" \
+            --output "$VERIFIED_REPORT" \
+            --summary "$GITHUB_STEP_SUMMARY"
