@@ -118,6 +118,72 @@ jobs:
             --scratch-parent "$RUNNER_TEMP/qwen3-provenance-scratch" \
             --evidence-dir "$RUNNER_TEMP/qwen3-provenance-evidence"
 
+      - name: Surface sanitized capture status in the check summary
+        if: always()
+        shell: bash
+        env:
+          EVIDENCE_JSON: ${{ runner.temp }}/qwen3-provenance-evidence/qwen3-provenance-evidence.json
+        run: |
+          python3 - "$EVIDENCE_JSON" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          def label(value):
+              text = str(value) if value is not None else "unavailable"
+              return text if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", text) else "unavailable"
+
+          def number(value):
+              return value if type(value) is int and value >= 0 else "unavailable"
+
+          try:
+              evidence = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+              acquisition = evidence.get("acquisition", {})
+              metadata = evidence.get("metadata", {})
+              diagnostics = evidence.get("diagnostics", [])
+              diagnostic = diagnostics[-1] if isinstance(diagnostics, list) and diagnostics else {}
+              resources = evidence.get("runner_resource_samples", {}).get("before_metadata", {})
+              files = evidence.get("files", [])
+              verified_files = sum(
+                  1 for item in files
+                  if isinstance(item, dict) and item.get("content_identity_match") is True
+              )
+              fields = {
+                  "conclusion": label(evidence.get("conclusion")),
+                  "stage": label(evidence.get("stage")),
+                  "acquisition": label(acquisition.get("status")),
+                  "metadata": label(metadata.get("status")),
+                  "metadata_validation_substage": label(metadata.get("validation_substage")),
+                  "metadata_http_status": number(metadata.get("response_status")),
+                  "metadata_attempts": number(metadata.get("request_attempts")),
+                  "file_get_attempts": number(acquisition.get("file_get_attempts")),
+                  "verified_files": f"{verified_files}/6",
+                  "diagnostic_stage": label(diagnostic.get("stage") if isinstance(diagnostic, dict) else None),
+                  "failure_class": label(diagnostic.get("category") if isinstance(diagnostic, dict) else None),
+                  "available_memory_bytes": number(resources.get("effective_memory_available_bytes")),
+                  "available_disk_bytes": number(resources.get("available_disk_bytes")),
+              }
+              summary = " ".join(f"{key}={value}" for key, value in fields.items())
+              success = fields["conclusion"] == "STRUCTURAL_VALIDATION_PASSED"
+              command = "notice" if success else "error"
+              print(f"::{command} title=Qwen3 provenance capture::{summary}", flush=True)
+              with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
+                  heading = "## Qwen3 provenance capture result"
+                  output.write(f"{heading}\n\n`{summary}`\n")
+          except Exception:
+              print(
+                  "::error title=Qwen3 provenance capture::Sanitized evidence is unavailable; inspect the artifact-upload result.",
+                  flush=True,
+              )
+              try:
+                  with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as output:
+                      output.write("## Qwen3 provenance capture result\n\nSanitized evidence unavailable.\n")
+              except OSError:
+                  pass
+          PY
+
       - name: Upload sanitized JSON and Markdown evidence only
         if: always()
         uses: actions/upload-artifact@v7
