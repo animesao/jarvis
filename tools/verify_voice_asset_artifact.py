@@ -409,7 +409,13 @@ def main(argv: list[str] | None = None) -> int:
         )
     except (ArtifactVerificationError, OSError, ValueError, KeyError, TypeError) as error:
         # Never print token-bearing URLs, signed query strings, or response bodies.
-        print(f"Voice provenance artifact validation failed: {error}", file=sys.stderr)
+        safe_error = re.sub(r"[^\x20-\x7e]", "?", str(error))[:1000]
+        escaped_error = (
+            safe_error.replace("%", "%25").replace("\r", "%0D")
+            .replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+        )
+        print(f"Voice provenance artifact validation failed: {safe_error}", file=sys.stderr)
+        print(f"::error title=Voice provenance artifact validation::{escaped_error}")
         return 2
     return 0
 
