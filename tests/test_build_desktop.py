@@ -50,7 +50,13 @@ class NativeRuntimePackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             build_dir = root / "build" / "native-runtime-release"
-            source_library = build_dir / "libjarvis_native.so.0.1.0"
+            if os.name == "nt":
+                library_name = "jarvis_native.dll"
+            elif sys.platform == "darwin":
+                library_name = "libjarvis_native.dylib"
+            else:
+                library_name = "libjarvis_native.so"
+            source_library = build_dir / library_name
             commands = []
 
             def run(command, check):
@@ -84,7 +90,7 @@ class NativeRuntimePackagingTests(unittest.TestCase):
             ):
                 staged = build_desktop._build_native_runtime()
 
-            self.assertEqual(staged.name, "libjarvis_native.so")
+            self.assertEqual(staged.name, library_name)
             self.assertEqual(staged.read_bytes(), b"native library fixture")
             self.assertEqual(len(commands), 2)
             self.assertIn("-DJARVIS_BUILD_TESTS=OFF", commands[0])
@@ -106,7 +112,9 @@ class NativeRuntimePackagingTests(unittest.TestCase):
             library_path = package / library_name
             library_path.write_bytes(b"native library fixture")
             with patch.object(native_bridge, "__file__", str(module_path)):
-                self.assertEqual(native_bridge._bundled_library_path(), library_path)
+                self.assertEqual(
+                    native_bridge._bundled_library_path(), library_path.resolve()
+                )
 
 
 class DesktopAssetVerificationTests(unittest.TestCase):
