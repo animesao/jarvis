@@ -65,3 +65,9 @@ GitHub Actions также собирает C++ runtime для Linux/Windows и �
 В Windows setup используется `packaging/windows/JARVIS.iss`, для Linux `.deb` — `tools/package_linux_deb.py`. В релиз также входят офлайн распознавание/озвучка, tray и веб-ресурсы, но отсутствие LLM-весов не маскируется установкой Ollama.
 
 Подробные readiness-гейты, ограничения реализации и отчёты проверки: [`docs/BACKENDS.md`](docs/BACKENDS.md), [`neural_runtime/APPLICATION_INTEGRATION.md`](neural_runtime/APPLICATION_INTEGRATION.md), [`neural_runtime/QWEN3_MODEL.md`](neural_runtime/QWEN3_MODEL.md) и [`neural_runtime/BUILD.md`](neural_runtime/BUILD.md).
+
+## Лицензия
+
+Собственный исходный код J.A.R.V.I.S. распространяется по MIT License (`LICENSE`). Сторонние зависимости, движки и модели сохраняют собственные условия. В частности, release-зависимость `piper-tts==1.9.0` указывает лицензию GPL-3.0-or-later, а файлы голосовых моделей имеют отдельные условия.
+
+MIT не перелицензирует Piper и не означает, что сборка с ним распространяется только по MIT. При включении Piper в установщик необходимо выполнить применимые требования GPL — в том числе обеспечить требуемые лицензионные notices и Corresponding Source; точные обязанности для способа интеграции надо проверить отдельно. Это не меняет автоматически лицензию собственного исходного кода J.A.R.V.I.S., но до подготовки GPL-материалов или исключения Piper выпуск такого установщика не готов. Условия выбранных голосов и результаты проверки assets описаны в [`docs/ASSET_PROVENANCE.md`](docs/ASSET_PROVENANCE.md).
