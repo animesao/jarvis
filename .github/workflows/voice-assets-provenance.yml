@@ -102,8 +102,7 @@ jobs:
               return html.escape(plain(value), quote=True).replace("|", "&#124;")
 
           def command_escape(value):
-              return (value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-                            .replace(":", "%3A").replace(",", "%2C"))
+              return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
           lines = [
               "## Voice asset provenance capture",
@@ -123,6 +122,21 @@ jobs:
               basis = item["digest_provenance"]
               lines.append(f"| `{asset_id}` | {size} | `{digest}` | `{basis}` |")
               note = f"{asset_id}: size_bytes={size}; sha256={digest}; basis={basis}"
+              if asset_id.startswith("piper_"):
+                  note += f"; piper_commit={report['piper_revision']['commit_sha']}"
+              if asset_id in {"piper_ru_card", "piper_en_card"}:
+                  card = item["structure_validation"]
+                  note += "; exact_card=" + "; ".join(
+                      f"{key}={plain(card.get(source_key))}"
+                      for key, source_key in (
+                          ("dataset", "dataset_section"),
+                          ("direct_license", "direct_dataset_license"),
+                          ("training", "training_lineage"),
+                          ("base_model", "base_model"),
+                          ("base_license", "base_model_dataset_license"),
+                          ("attribution", "required_attribution"),
+                      )
+                  )
               print(f"::notice file=docs/ASSET_PROVENANCE.md,line=1,title=Verified asset identity::{command_escape(note)}")
 
           pairs = report["vosk_download_pairs"]
