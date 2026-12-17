@@ -39,7 +39,9 @@ EXPECTED_ARTIFACT_NAME = "voice-assets-bootstrap-report"
 EXPECTED_MAIN_BRANCH = "main"
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 MAX_REPORT_BYTES = bootstrap.MAX_REPORT_BYTES
-MAX_ANNOTATION_CHUNK_CHARS = 6_000
+# GitHub truncates check-run annotation messages at 4 KiB; leave room for its
+# UTF-8/command metadata handling when transporting the base64 evidence payload.
+MAX_ANNOTATION_CHUNK_CHARS = 3_000
 MAX_ANNOTATION_CHUNKS = 40
 ARTIFACT_ID_RE = re.compile(r"[1-9][0-9]{0,19}\Z")
 RUN_ID_RE = ARTIFACT_ID_RE
