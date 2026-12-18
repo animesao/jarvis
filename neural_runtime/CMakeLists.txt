@@ -80,6 +80,17 @@ set_target_properties(jarvis_native PROPERTIES
     SOVERSION 0
 )
 
+# Keep the Windows DLL name consistent across MSVC and MinGW.
+if(WIN32)
+    set_target_properties(jarvis_native PROPERTIES PREFIX "")
+endif()
+
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # Keep the DLL loadable by Python without adding the compiler bin folder
+    # to the DLL search path (libstdc++, libgcc and, where used, winpthreads).
+    target_link_options(jarvis_native PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+
 # Optional offline intake tool: opens config.json and validates the exact
 # single-file snapshot with the native structural checkpoint loader. It never
 # authenticates provenance, materializes weights, or runs inference.
