@@ -8,8 +8,15 @@
 
 ### Windows (PowerShell)
 
+Сначала выполните `python --version`. Если команда запускает Python 3.11,
+используйте её, даже если `py -3.11` не находит эту установку. Команда `py -0p`
+показывает установки, обнаруженные лаунчером. Если Python 3.11 отсутствует,
+установите его с [python.org](https://www.python.org/downloads/windows/),
+добавьте в PATH и откройте новый PowerShell. Путь `.venv\Scripts\python.exe`
+появится только после успешного создания окружения.
+
 ```powershell
-py -3.11 -m tools.install_local
+python -m tools.install_local
 .\.venv\Scripts\python.exe desktop/run.py --text
 ```
 
@@ -32,10 +39,21 @@ python3 -m tools.install_local
 
 | Задача | Windows | Linux |
 | --- | --- | --- |
-| Собрать `neural_runtime` и проверить ABI без моделей | `py -3.11 -m tools.build_local` | `python3 -m tools.build_local` |
-| Собрать desktop-папку с исполняемым файлом | `py -3.11 -m tools.build_local --desktop` | `python3 -m tools.build_local --desktop` |
+| Собрать `neural_runtime` и проверить ABI без моделей | `python -m tools.build_local` | `python3 -m tools.build_local` |
+| Собрать desktop-папку с исполняемым файлом | `python -m tools.build_local --desktop` | `python3 -m tools.build_local --desktop` |
 
 Первая команда готовит только нативную библиотеку (`build/native-runtime-package/`), не установщик. Для запуска приложения используйте команды из предыдущего раздела. Вторая команда сначала проверяет право на распространение, затем устанавливает закреплённые зависимости, загружает и проверяет голосовые ассеты и собирает `dist/JARVIS/`. **С текущим `bootstrap-blocked` она завершится до установки зависимостей и загрузки моделей.** Сборка `.exe`-установщика Inno Setup или `.deb` — отдельный этап, описанный в [документации установщиков](docs/INSTALLER_TESTING.md).
+
+### Если Windows находит DLL, но не может её загрузить
+
+Сообщение `could not load native library` с существующим путём к DLL может
+означать, что не найдена одна из её зависимостей. Пересоберите библиотеку
+командой `python -m tools.build_local`: при сборке GCC/MinGW рантаймы
+компилятора линкуются статически. Если ранее вручную выставляли
+`JARVIS_NATIVE_LIBRARY`, очистите переменную в текущем PowerShell командой
+`Remove-Item Env:JARVIS_NATIVE_LIBRARY -ErrorAction SilentlyContinue`, чтобы
+приложение не пыталось загрузить старую DLL. Сборка проверяет загрузку новой
+библиотеки до запуска приложения, но не устанавливает модель Qwen3.
 
 После подготовки голосовых ассетов запустите `desktop/run.py` без `--text` для голосового режима (`--no-tray` отключает системный трей, `--lang en` переключает язык).
 
