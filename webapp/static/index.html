@@ -130,13 +130,16 @@
               <svg class="input-glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4.5H6.5a2 2 0 0 0-2 2V8M16 4.5h1.5a2 2 0 0 1 2 2V8M19.5 16v1.5a2 2 0 0 1-2 2H16M8 19.5H6.5a2 2 0 0 1-2-2V16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="1.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
               <input id="inp" type="text" placeholder="Обратитесь к Джарвису…" autocomplete="off" enterkeyhint="send" aria-label="Message J.A.R.V.I.S.">
             </label>
+            <button class="mic" id="mic-btn" type="button" aria-label="Голосовой ввод" title="Голосовой ввод">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
             <button class="send" id="send" type="submit">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m21 3-7.2 18-3.5-7.3L3 10.2 21 3Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m10.3 13.7 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
               <span class="send-text" data-i18n="send">ОТПРАВИТЬ</span>
             </button>
           </form>
         </div>
-        <div class="composer-meta"><span id="hint" data-i18n="composeHint">ENTER — отправить · Выберите быстрый навык или введите сообщение</span><span data-i18n="networkHint">ПОИСК И ПОГОДА ИСПОЛЬЗУЮТ ИНТЕРНЕТ</span></div>
+        <div class="composer-meta"><label class="voice-toggle"><input type="checkbox" id="voice-toggle" checked> <span data-i18n="voiceToggle">Голосовые ответы</span></label><span id="hint" data-i18n="composeHint">ENTER — отправить · Выберите быстрый навык или введите сообщение</span><span data-i18n="networkHint">ПОИСК И ПОГОДА ИСПОЛЬЗУЮТ ИНТЕРНЕТ</span></div>
       </section>
     </main>
   </div>

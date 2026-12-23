@@ -356,6 +356,91 @@ _EXTRA_PHRASES: dict[str, dict[str, list[str]]] = {
                "сотри заметку про работу"],
         "en": ["forget about coffee", "delete the note about weather", "forget this"],
     },
+    "run_tests": {
+        "ru": ["запусти тесты", "проверь тесты", "прогони тесты",
+               "запусти все тесты", "проверь, что тесты проходят",
+               "запусти тесты модуля tests.test_notes"],
+        "en": ["run the tests", "run tests", "check the tests",
+               "run the test suite", "run tests for module tests.test_notes"],
+    },
+    "show_file": {
+        "ru": ["покажи файл brain.py", "покажи содержимое файла config.json",
+               "прочитай файл desktop/skills.py", "открой файл brain.py"],
+        "en": ["show me the file brain.py", "read the file config.json",
+               "show file desktop/skills.py", "open file brain.py"],
+    },
+    "search_code": {
+        "ru": ["найди в коде try_skill", "поищи в коде load_default",
+               "найди в проекте слово weather", "найди в коде run_tests"],
+        "en": ["search the code for try_skill", "find load_default in the code",
+               "search code for weather", "look for run_tests in the code"],
+    },
+    "list_files": {
+        "ru": ["какие файлы в проекте", "покажи файлы проекта", "перечисли файлы",
+               "какие файлы в папке desktop", "покажи файлы с расширением py"],
+        "en": ["list the project files", "show project files",
+               "what files are in the project", "list files in the desktop folder"],
+    },
+    "create_file": {
+        "ru": ["создай файл notes.txt", "создай файл hello.py с текстом привет",
+               "создай новый файл", "создай файл data.txt с текстом привет мир"],
+        "en": ["create a file notes.txt", "create file hello.py with content hello",
+               "make a new file", "create file data.txt with content hello world"],
+    },
+    "patch_file": {
+        "ru": ["в файле brain.py замени старое на новое",
+               "замени в файле config.json значение",
+               "в файле desktop/skills.py замени hello на hi"],
+        "en": ["patch file brain.py", "replace text in file config.json",
+               "in file desktop/skills.py replace hello with hi"],
+    },
+    "speak_text": {
+        # Payload words are deliberately neutral: the verbs are the signal,
+        # and payloads like "привет" would pull this centroid toward greeting.
+        "ru": ["расскажи вслух программа", "озвучь это", "произнеси окно",
+               "скажи вслух стол", "расскажи вслух", "озвучь машина"],
+        "en": ["speak aloud window", "say aloud table", "read aloud door",
+               "voice this", "speak aloud"],
+    },
+    "voice_status": {
+        "ru": ["какой у тебя голос", "работает ли озвучка",
+               "есть ли у тебя голос", "как ты говоришь",
+               "расскажи про свой голос"],
+        "en": ["what is your voice", "does your voice work",
+               "do you have a voice", "how do you speak",
+               "tell me about your voice"],
+    },
+    "git_status": {
+        "ru": ["статус репозитория", "покажи статус git", "что изменилось в проекте",
+               "статус git", "покажи изменения в проекте"],
+        "en": ["git status", "show repository status", "what changed in the project",
+               "show git status"],
+    },
+    "git_log": {
+        "ru": ["последние коммиты", "покажи историю коммитов", "последние 5 коммитов",
+               "история git", "покажи последние коммиты"],
+        "en": ["show recent commits", "last 5 commits", "git history",
+               "recent commits", "show last 5 commits"],
+    },
+    "remind": {
+        "ru": ["напомни через 5 минут позвонить маме", "напомни мне через 10 минут",
+               "напомни через 1 час купить молоко", "напомни через 30 секунд"],
+        "en": ["remind me in 5 minutes to call mom", "remind me in 10 minutes",
+               "remind me in 1 hour to buy milk"],
+    },
+    "timer": {
+        "ru": ["таймер на 5 минут", "поставь таймер на 10 минут", "таймер на 1 час"],
+        "en": ["set a timer for 5 minutes", "timer for 10 minutes",
+               "start a timer for 1 hour"],
+    },
+    "list_reminders": {
+        "ru": ["какие у меня напоминания", "покажи напоминания", "список напоминаний"],
+        "en": ["what reminders do I have", "show my reminders", "list reminders"],
+    },
+    "repeat": {
+        "ru": ["повтори", "повтори последнее", "скажи ещё раз", "повтори ответ"],
+        "en": ["repeat", "repeat that", "say that again", "repeat the answer"],
+    },
 }
 for _intent, _by_language in _EXTRA_PHRASES.items():
     for _language, _cores in _by_language.items():

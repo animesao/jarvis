@@ -49,11 +49,57 @@ _SITES = {
 }
 
 
-def _weather(lang: str = "ru") -> str | None:
+# Coding commands are matched before the web skill and the compound
+# planner: their verbs overlap with both ("найди", "запусти", "на").
+_CODE_COMMANDS: tuple[tuple[str, re.Pattern], ...] = (
+    ("run_tests", re.compile(
+        r"(?:запусти|проверь|прогони)\s+(?:все\s+)?тесты|"
+        r"run\s+(?:the\s+)?tests|check\s+(?:the\s+)?tests",
+        re.IGNORECASE,
+    )),
+    ("patch_file", re.compile(
+        r"в\s+файле\s+\S+\s+замени|замени\s+в\s+файле|"
+        r"patch\s+file|replace\s+(?:text\s+)?in\s+file|in\s+file\s+\S+\s+replace",
+        re.IGNORECASE,
+    )),
+    ("search_code", re.compile(
+        r"(?:найди|поищи|ищи)\s+в\s+(?:коде|проекте)|"
+        r"search\s+(?:the\s+)?code\s+for|find\s+\S+\s+in\s+(?:the\s+)?code|"
+        r"look\s+for\s+\S+\s+in\s+(?:the\s+)?code",
+        re.IGNORECASE,
+    )),
+    ("create_file", re.compile(
+        r"(?:создай|создать|сделай)\s+(?:новый\s+)?файл\s+\S+|"
+        r"create\s+(?:a\s+)?(?:new\s+)?file\s+\S+|make\s+a\s+new\s+file",
+        re.IGNORECASE,
+    )),
+    ("show_file", re.compile(
+        r"(?:покажи|прочитай|открой)\s+(?:содержимое\s+)?файл\s+\S+|"
+        r"(?:show|read|open)\s+(?:me\s+)?(?:the\s+)?file\s+\S+",
+        re.IGNORECASE,
+    )),
+    ("list_files", re.compile(
+        r"какие\s+файлы|покажи\s+файлы|перечисли\s+файлы|"
+        r"list\s+(?:the\s+)?project\s+files|show\s+project\s+files|"
+        r"what\s+files\s+are",
+        re.IGNORECASE,
+    )),
+)
+
+
+def _try_code_command(text: str, lang: str) -> str | None:
+    for intent, pattern in _CODE_COMMANDS:
+        if pattern.search(text):
+            return _handle_code(intent, text, lang)
+    return None
+
+
+def _weather(lang: str = "ru", city: str | None = None) -> str | None:
     try:
-        req = urllib.request.Request(
-            "https://wttr.in/?format=j1", headers={"User-Agent": "curl/8"}
-        )
+        from urllib.parse import quote
+
+        url = f"https://wttr.in/{quote(city)}?format=j1" if city else "https://wttr.in/?format=j1"
+        req = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
         with urllib.request.urlopen(req, timeout=6) as response:
             import json
 
@@ -132,6 +178,9 @@ def _try_web_skill(text: str, lang: str, tools: AgentToolRegistry) -> str | None
     return None
 
 
+_last_answer: str | None = None
+
+
 def try_skill(
     text: str,
     lang: str = "ru",
@@ -139,11 +188,36 @@ def try_skill(
     tools: AgentToolRegistry | None = None,
     _plan_depth: int = 0,
 ) -> str | None:
-    """Return a deterministic skill response, else None so the brain handles it."""
+    """Return a deterministic skill response, else None so the brain handles it.
+
+    Top-level answers are remembered so the ``repeat`` intent can replay
+    the last one; compound sub-steps (``_plan_depth > 0``) do not
+    overwrite it.
+    """
+    global _last_answer
+    answer = _try_skill_inner(text, lang, tools=tools, _plan_depth=_plan_depth)
+    if answer and _plan_depth == 0:
+        _last_answer = answer
+    return answer
+
+
+def _try_skill_inner(
+    text: str,
+    lang: str = "ru",
+    *,
+    tools: AgentToolRegistry | None = None,
+    _plan_depth: int = 0,
+) -> str | None:
     if not isinstance(text, str) or not text.strip():
         return None
     text = text.strip()
     web_tools = tools if tools is not None else _WEB_TOOLS
+    # Coding commands are the most specific: handle them before the web
+    # skill ("найди в коде" would otherwise be a web search) and before
+    # compound planning (which would split "замени … на …" into steps).
+    code_answer = _try_code_command(text, lang)
+    if code_answer is not None:
+        return code_answer
     web_answer = _try_web_skill(text, lang, web_tools)
     if web_answer is not None:
         return web_answer
@@ -180,7 +254,12 @@ def try_skill(
         return f"It's {now.strftime('%A')}."
 
     if re.search(r"(погод|weather|температур|дожд|снег|forecast)", normalized):
-        weather = _weather(lang)
+        city_match = re.search(
+            r"(?:погод[а-я]*|weather|температур[а-я]*|прогноз)\s+(?:в|in)\s+"
+            r"([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё -]{1,40})",
+            text, re.IGNORECASE,
+        )
+        weather = _weather(lang, city_match.group(1).strip() if city_match else None)
         if weather:
             return weather
         if lang == "ru":
@@ -199,7 +278,8 @@ def try_skill(
                 return f"Открываю {site}." if lang == "ru" else f"Opening {site}."
             except Exception:  # noqa: BLE001
                 return "Не удалось открыть браузер." if lang == "ru" else "Could not open the browser."
-        return None
+        # Unknown target: fall through — the intent model may handle it
+        # (e.g. "запусти тесты" is a coding command, not a site).
 
     # 2) Offline knowledge base: high-precision curated facts, no network.
     knowledge_answer = answer_from_knowledge(text, lang)
@@ -523,10 +603,13 @@ def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) 
             lang,
             "Я умею: время, дата и день недели; погоду; веб-поиск и чтение публичных страниц; "
             "расчёты и проценты; перевод единиц (длина, температура, вес); случайные числа, монетку "
-            "и камень-ножницы-бумага. Свободные вопросы пока требует нативное ядро — смотрите docs/STATUS.md.",
+            "и камень-ножницы-бумага; работу с кодом проекта — чтение, поиск и правки файлов "
+            "и запуск тестов. Свободные вопросы пока требует нативное ядро — смотрите docs/STATUS.md.",
             "I can: time, date and weekday; weather; web search and reading public pages; "
             "calculations and percentages; unit conversions (length, temperature, weight); random numbers, "
-            "coin flips and rock-paper-scissors. Free-form questions need the native runtime — see docs/STATUS.md.",
+            "coin flips and rock-paper-scissors; coding work in the project workspace — reading, "
+            "searching and patching files and running the test suite. Free-form questions need the native "
+            "runtime — see docs/STATUS.md.",
         )
     if intent == "joke":
         return _pick(_JOKES.get(lang, _JOKES["en"]), text)
@@ -641,6 +724,18 @@ def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) 
         else:
             outcome_ru, outcome_en = "Я победил.", "I win."
         return _both(lang, f"Вы: {user}. Я: {opponent}. {outcome_ru}", f"You: {user}. Me: {opponent}. {outcome_en}")
+    if intent in {"run_tests", "show_file", "search_code", "list_files", "create_file", "patch_file"}:
+        return _handle_code(intent, text, lang)
+    if intent in {"speak_text", "voice_status"}:
+        return _handle_voice(intent, text, lang)
+    if intent in {"git_status", "git_log"}:
+        return _handle_git(intent, text, lang)
+    if intent in {"remind", "timer", "list_reminders"}:
+        return _handle_reminder(intent, text, lang)
+    if intent == "repeat":
+        if _last_answer:
+            return _last_answer
+        return _both(lang, "Пока нечего повторять.", "Nothing to repeat yet.")
     return None
 
 
@@ -706,6 +801,310 @@ def _handle_note(intent: str, text: str, lang: str) -> str | None:
             return _both(lang, f"Забыл про «{key}».", f"Forgot about '{key}'.")
         return _both(lang, f"Не нашёл заметки про «{key}».", f"I have no note about '{key}'.")
     return None
+
+_code_tools = None
+
+
+def _get_code_tools():
+    global _code_tools
+    if _code_tools is None:
+        from .code_tools import CodeTools
+
+        _code_tools = CodeTools()
+    return _code_tools
+
+
+def _handle_code(intent: str, text: str, lang: str) -> str | None:
+    """Coding-agent handlers over the sandboxed CodeTools."""
+    from .code_tools import CodingToolError
+
+    tools = _get_code_tools()
+    if intent == "run_tests":
+        match = re.search(r"(?:модуль|module)\s+([\w.]+)", text, re.IGNORECASE)
+        try:
+            result = tools.run_tests(match.group(1) if match else None)
+        except CodingToolError as error:
+            return str(error)
+        if result.ok:
+            return _both(lang, "Тесты пройдены.", "All tests passed.")
+        tail = "\n".join(result.output.strip().splitlines()[-8:])
+        return _both(lang, f"Тесты не пройдены:\n{tail}", f"Tests failed:\n{tail}")
+    if intent == "show_file":
+        match = re.search(r"(?:файл|file)\s+(\S+)", text, re.IGNORECASE)
+        if not match:
+            return _both(lang, "Какой файл показать?", "Which file should I show?")
+        try:
+            result = tools.read_file(match.group(1).rstrip(".,;!?"))
+        except CodingToolError as error:
+            return str(error)
+        body = result["text"][:1200]
+        suffix = "\n…[текст ограничен]" if result["truncated"] or len(result["text"]) > 1200 else ""
+        return body + suffix
+    if intent == "search_code":
+        match = re.search(
+            r"(?:в коде|в проекте|in (?:the )?(?:code|project)|code for)\s+"
+            r"(?:слово\s+|word\s+)?(.+)$",
+            text, re.IGNORECASE,
+        )
+        if not match or not match.group(1).strip():
+            return _both(lang, "Что найти в коде?", "What should I search for in the code?")
+        try:
+            hits = tools.search_code(match.group(1).strip().rstrip(" ?!.,"))
+        except CodingToolError as error:
+            return str(error)
+        if not hits:
+            return _both(lang, "Ничего не найдено.", "No matches found.")
+        lines = [
+            f"{hit['path']}:{hit['line']}: {hit['text']}" for hit in hits[:10]
+        ]
+        if len(hits) > 10:
+            lines.append(_both(lang, f"… всего найдено: {len(hits)}", f"… {len(hits)} matches in total"))
+        return "\n".join(lines)
+    if intent == "list_files":
+        folder = re.search(
+            r"(?:в папке|в каталоге|in (?:the )?folder|in (?:the )?directory)\s+(\S+)",
+            text, re.IGNORECASE,
+        )
+        if folder:
+            pattern = folder.group(1).rstrip("/") + "/*"
+        elif "*.py" in text or "расширение py" in text.lower():
+            pattern = "*.py"
+        else:
+            pattern = "*"
+        files = tools.list_files(pattern)
+        if not files:
+            return _both(lang, "Файлов не найдено.", "No files found.")
+        shown = files[:30]
+        suffix = f"\n… всего: {len(files)}" if len(files) > 30 else ""
+        return _both(lang, "Файлы:", "Files:") + "\n" + "\n".join(shown) + suffix
+    if intent == "create_file":
+        match = (
+            re.match(
+                r"^\s*(?:создай|создать|сделай)\s+(?:новый\s+)?файл\s+(\S+)"
+                r"(?:\s+с\s+текстом\s+|\s+содержимым\s+)?(.*)$",
+                text, re.IGNORECASE,
+            )
+            or re.match(
+                r"^\s*create\s+(?:a\s+)?(?:new\s+)?file\s+(\S+)"
+                r"(?:\s+with\s+content\s+)?(.*)$",
+                text, re.IGNORECASE,
+            )
+        )
+        if not match:
+            return _both(lang, "Какой файл создать?", "Which file should I create?")
+        content = match.group(2).strip().strip("\"'«»")
+        if not content:
+            return _both(
+                lang,
+                "С каким содержимым создать файл?",
+                "With what content should I create the file?",
+            )
+        try:
+            result = tools.write_file(match.group(1).rstrip(".,;!?"), content)
+        except CodingToolError as error:
+            return str(error)
+        return _both(
+            lang, f"Файл «{result['path']}» создан.", f"File '{result['path']}' created."
+        )
+    if intent == "patch_file":
+        match = (
+            re.match(
+                r"^\s*(?:в\s+файле\s+)?(\S+)\s+замени\s+(.+?)\s+на\s+(.+)$",
+                text, re.IGNORECASE,
+            )
+            or re.match(
+                r"^\s*(?:patch|replace)\s+(?:in\s+)?file\s+(\S+)\s+(?:replace\s+)?(.+?)\s+with\s+(.+)$",
+                text, re.IGNORECASE,
+            )
+        )
+        if not match:
+            return _both(
+                lang,
+                "Не понял правку. Скажите, например: «в файле brain.py замени старое на новое».",
+                "I did not understand the edit. Try: 'in file brain.py replace old with new'.",
+            )
+        try:
+            result = tools.patch_file(
+                match.group(1).rstrip(".,;!?"),
+                match.group(2).strip(),
+                match.group(3).strip().rstrip(" ?!.,"),
+            )
+        except CodingToolError as error:
+            return str(error)
+        return _both(
+            lang, f"Файл «{result['path']}» исправлен.", f"File '{result['path']}' patched."
+        )
+    return None
+
+
+_git_tools = None
+
+
+def _get_git_tools():
+    global _git_tools
+    if _git_tools is None:
+        from .git_tools import GitTools
+
+        _git_tools = GitTools()
+    return _git_tools
+
+
+def _handle_git(intent: str, text: str, lang: str) -> str | None:
+    from .git_tools import GitToolError
+
+    tools = _get_git_tools()
+    try:
+        if intent == "git_status":
+            branch, changes = tools.status_short()
+        else:
+            match = re.search(r"(\d+)", text)
+            limit = min(int(match.group(1)), 20) if match else 5
+            return _handle_git_log(tools, limit, lang)
+    except GitToolError as error:
+        return str(error)
+    if not changes:
+        return _both(
+            lang,
+            f"Ветка: {branch}. Изменений нет — всё закоммичено.",
+            f"Branch: {branch}. Working tree is clean.",
+        )
+    shown = "\n".join(changes[:10])
+    suffix = f"\n… всего изменённых файлов: {len(changes)}" if len(changes) > 10 else ""
+    return _both(lang, f"Ветка: {branch}.\nИзменения:", f"Branch: {branch}.\nChanges:") + "\n" + shown + suffix
+
+
+def _handle_git_log(tools, limit: int, lang: str) -> str | None:
+    from .git_tools import GitToolError
+
+    try:
+        commits = tools.recent_commits(limit)
+    except GitToolError as error:
+        return str(error)
+    if not commits:
+        return _both(lang, "Коммитов пока нет.", "No commits yet.")
+    return _both(lang, "Последние коммиты:", f"Recent commits ({limit}):") + "\n" + "\n".join(commits)
+
+
+_reminders = None
+
+
+def _get_reminders():
+    global _reminders
+    if _reminders is None:
+        from .reminders import ReminderRegistry
+
+        _reminders = ReminderRegistry()
+    return _reminders
+
+
+_UNIT_SECONDS = (
+    ("минут", 60), ("час", 3600), ("секунд", 1),
+    ("minute", 60), ("hour", 3600), ("second", 1),
+)
+
+
+def _parse_delay(text: str) -> tuple[float, str] | None:
+    """Parse ``N <unit>`` and return ``(seconds, remainder after the unit)``."""
+    lowered = text.lower()
+    match = re.search(r"(\d+)\s*([а-яa-z]+)", lowered)
+    if not match:
+        return None
+    for unit, multiplier in _UNIT_SECONDS:
+        if match.group(2).startswith(unit):
+            remainder = text[match.end():].strip(" ?!.,")
+            return int(match.group(1)) * multiplier, remainder
+    return None
+
+
+def _handle_reminder(intent: str, text: str, lang: str) -> str | None:
+    from .reminders import ReminderError
+
+    registry = _get_reminders()
+    if intent == "list_reminders":
+        items = registry.list()
+        if not items:
+            return _both(
+                lang, "Активных напоминаний нет.", "No active reminders."
+            )
+        lines = [
+            f"{item['id']}. через ~{item['seconds_left']} с: {item['text']}"
+            if lang == "ru"
+            else f"{item['id']}. in ~{item['seconds_left']}s: {item['text']}"
+            for item in items
+        ]
+        return _both(lang, "Напоминания:", "Reminders:") + "\n" + "\n".join(lines)
+    parsed = _parse_delay(text)
+    if not parsed:
+        return _both(
+            lang,
+            "Не понял задержку. Скажите, например: «напомни через 5 минут позвонить маме».",
+            "I did not understand the delay. Try: 'remind me in 5 minutes to call mom'.",
+        )
+    delay, remainder = parsed
+    if intent == "timer":
+        body = remainder or _both(
+            lang, "Таймер закончил отсчёт.", "Timer finished."
+        )
+    else:
+        body = re.sub(
+            r"^(?:что\s+|чтобы\s+|to\s+|about\s+)?", "", remainder, flags=re.IGNORECASE
+        ).strip()
+        if not body:
+            return _both(lang, "Что напомнить?", "What should I remind you about?")
+
+    def on_fire(message: str, _lang: str = lang) -> None:
+        try:
+            from desktop.tts import TTS
+
+            TTS(_lang).speak(_both(_lang, f"Напоминание: {message}", f"Reminder: {message}"))
+        except Exception:  # noqa: BLE001 - reminder must never crash the app
+            pass
+
+    try:
+        reminder_id = registry.schedule(delay, body, on_fire)
+    except ReminderError as error:
+        return str(error)
+    if intent == "timer":
+        return _both(lang, f"Таймер запущен на {delay} секунд.", f"Timer started for {delay} seconds.")
+    return _both(
+        lang,
+        f"Хорошо, напомню через {delay} секунд: {body}.",
+        f"Okay, I will remind you in {delay} seconds: {body}.",
+    )
+
+
+def _handle_voice(intent: str, text: str, lang: str) -> str | None:
+    """Voice-generation handlers: speak text aloud / report the engine."""
+    from desktop.tts import TTS
+
+    if intent == "voice_status":
+        engine = TTS(lang).engine
+        if engine is None:
+            return _both(
+                lang,
+                "Голос сейчас недоступен: нет Piper-модели и нет системного "
+                "синтезатора (espeak-ng/say). Установите Piper через "
+                "setup_assets.py или системный синтезатор.",
+                "Voice is unavailable: no Piper model and no system synthesizer "
+                "(espeak-ng/say). Install Piper via setup_assets.py or a system "
+                "synthesizer.",
+            )
+        return _both(lang, f"Мой голос: {engine}.", f"My voice engine: {engine}.")
+    match = re.match(
+        r"^\s*(?:расскажи\s+вслух|озвучь|произнеси|скажи\s+вслух|"
+        r"speak\s+aloud|say\s+aloud|read\s+aloud|voice)\s+(.+)$",
+        text, re.IGNORECASE,
+    )
+    if not match or not match.group(1).strip():
+        return _both(lang, "Что озвучить?", "What should I say aloud?")
+    if TTS(lang).speak(match.group(1).strip()):
+        return _both(lang, "Говорю вслух.", "Speaking aloud.")
+    return _both(
+        lang,
+        "Не удалось озвучить: голос недоступен.",
+        "Could not speak: voice is unavailable.",
+    )
+
 
 _MONTHS_RU = [
     "январь", "февраль", "март", "апрель", "май", "июнь",

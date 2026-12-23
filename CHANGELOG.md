@@ -5,6 +5,29 @@ Release notes published on GitHub are extracted from the matching version sectio
 ## [Unreleased]
 
 ### Added
+- Read-only Git tools (`desktop/git_tools.py`: status/log/branch
+  allowlist), local reminders and timers (`desktop/reminders.py`,
+  spoken on fire), weather by city, a `repeat` intent, a spoken
+  greeting on mic start, and browser voice input (`SpeechRecognition`)
+  in the web UI. Intent model retrained: 1,524 examples, 57 intents,
+  held-out accuracy 0.8833.
+- Jarvis robot-voice profile (`config.json`: `voice.profile`/`auto_speak`):
+  low pitch and measured pace on espeak/`say`/SAPI, British voice when
+  available; desktop assistant speaks every answer, and the web UI speaks
+  replies via browser `speechSynthesis` behind a toggle.
+- Voice generation fallback chain (`desktop/tts.py`): Piper (preferred)
+  → espeak-ng/espeak → macOS `say` → Windows SAPI, with `speak_text`
+  ("озвучь …") and `voice_status` intents. No asset downloads needed;
+  text mode remains the fail-closed fallback. Intent model retrained:
+  1,436 examples, 51 intents, held-out accuracy 0.885.
+- Coding-agent tools (`desktop/code_tools.py`): sandboxed file
+  read/search/write/patch and allowlisted `python -m unittest` runs
+  confined to the project root, wired to six new intent commands
+  (`run_tests`, `show_file`, `search_code`, `list_files`, `create_file`,
+  `patch_file`). Intent model retrained: 1,395 examples, 49 intents,
+  held-out accuracy 0.8961. Offline knowledge base expanded to 143
+  facts, including programming topics (errors, tests, Git, Python
+  tooling).
 - Open-project documentation: `CONTRIBUTING.md`, `SECURITY.md`,
   `docs/STATUS.md` (single source of truth for what works and what is
   blocked), issue/PR templates, and `.editorconfig`.

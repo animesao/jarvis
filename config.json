@@ -32,5 +32,9 @@
     "top_k": 0,
     "top_p": 1.0,
     "seed": null
+  },
+  "voice": {
+    "profile": "jarvis",
+    "auto_speak": true
   }
 }
