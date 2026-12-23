@@ -50,6 +50,9 @@ jobs:
           $output = python tools/check_release_readiness.py 2>&1
           $output | ForEach-Object { Write-Host "$_" }
           Write-Host "Release readiness is informational; the release workflow enforces the gates."
+          # Reset the process exit code: the checker exits 1 while blockers
+          # exist, which must not fail this informational step.
+          exit 0
 
       - name: Run Python tests
         if: runner.os != 'Windows'
