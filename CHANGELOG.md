@@ -21,6 +21,14 @@ Release notes published on GitHub are extracted from the matching version sectio
   joins the regular CI matrix (Python tests and native C++ build/ctest).
   The macOS app is unsigned and not notarized.
 
+### Added
+- Local intent model (`assistant_model/`): TF-IDF centroid classifier
+  trained on 1,241 hand-written RU/EN utterances across 39 intents
+  (held-out accuracy 0.8933), shipped as `assistant_model/model.json`
+  and wired into `desktop/skills.py`. Handles short commands offline
+  (math, percentages, unit conversions, jokes, coin flips, …) without
+  touching the neural_runtime readiness gates.
+
 ### Changed
 - Web UI binds to `127.0.0.1` by default; non-loopback binding requires
   an explicit `JARVIS_WEB_HOST` or second positional argument and prints

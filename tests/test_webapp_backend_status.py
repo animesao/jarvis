@@ -146,7 +146,7 @@ class WebBackendStatusTests(unittest.TestCase):
 
     def test_chat_routes_to_native_and_preserves_conversation_identity(self) -> None:
         payload = {
-            "messages": [{"role": "user", "content": "hello"}],
+            "messages": [{"role": "user", "content": "Describe the history of the Roman empire"}],
             "language": "en",
             "conversation_id": "web-tab-42",
         }
@@ -170,7 +170,7 @@ class WebBackendStatusTests(unittest.TestCase):
                 status, data = self._request(
                     "/api/chat",
                     {
-                        "messages": [{"role": "user", "content": "hello"}],
+                        "messages": [{"role": "user", "content": "Describe the history of the Roman empire"}],
                         "language": "en",
                         "conversation_id": "web-native-check",
                     },
@@ -198,7 +198,7 @@ class WebBackendStatusTests(unittest.TestCase):
                 status, data = self._request(
                     "/api/chat",
                     {
-                        "messages": [{"role": "user", "content": "hello"}],
+                        "messages": [{"role": "user", "content": "Describe the history of the Roman empire"}],
                         "language": "en",
                         "conversation_id": "web-native-error",
                     },
@@ -223,7 +223,7 @@ class WebBackendStatusTests(unittest.TestCase):
         status, data = self._request(
             "/api/chat",
             {
-                "messages": [{"role": "user", "content": "hello"}],
+                "messages": [{"role": "user", "content": "Describe the history of the Roman empire"}],
                 "language": "en",
                 "conversation_id": "web-tab-43",
             },

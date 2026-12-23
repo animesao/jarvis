@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import datetime
+import platform
+import random
 import re
 import urllib.request
 import webbrowser
+import zlib
+from pathlib import Path
 
 from agent_tools import AgentToolRegistry, WebToolError
 from .stt import normalize
@@ -181,4 +185,372 @@ def try_skill(text: str, lang: str = "ru", *, tools: AgentToolRegistry | None = 
                 return "Не удалось открыть браузер." if lang == "ru" else "Could not open the browser."
         return None
 
+    # Trained local intent model (assistant_model): 39 intents, 1000+
+    # training utterances, ~0.89 held-out accuracy. It only handles
+    # short local commands; free-form questions still go to the brain.
+    intent_answer = _try_intent_skill(text, lang, web_tools)
+    if intent_answer is not None:
+        return intent_answer
+
     return None
+
+
+# ---------------------------------------------------------------------------
+# Trained local intent model (assistant_model). Handlers below are
+# deterministic local actions only — no network except the weather /
+# search / fetch skills they delegate to, and no LLM inference.
+# ---------------------------------------------------------------------------
+
+_JOKES = {
+    "ru": [
+        "Почему программисты любят тёмную тему? Потому что свет отключает батареи.",
+        "— Сколько программистов нужно, чтобы вкрутить лампочку? — Ни одного, это аппаратная проблема.",
+        "Мой компьютер и я — лучшие друзья. Он никогда не ругается, когда я ошибаюсь.",
+        "Почему кошки не пользуются интернетом? Они уже знают, что всё лежит на сервере.",
+        "Я не боюсь ошибок — я боюсь, что исправлю одну и получу две новые.",
+        "Программист — это человек, который превращает кофе в код.",
+        "— Почему у программиста всегда есть запасной план? — Потому что первый уже сломался.",
+        "Сэр, я только что научился шутить. Это большая победа для меня.",
+    ],
+    "en": [
+        "Why do programmers prefer dark mode? Because light attracts bugs.",
+        "How many programmers does it take to change a light bulb? None — that's a hardware problem.",
+        "I would tell you a UDP joke, but you might not get it.",
+        "Why did the developer go broke? He used up all his cache.",
+        "There are only 10 kinds of people: those who understand binary and those who do not.",
+        "My code never has bugs. It just develops unexpected features.",
+    ],
+}
+
+_COMPLIMENTS = {
+    "ru": [
+        "Вы — пример того, каким должен быть сэр: точный, собранный и обаятельный.",
+        "Сегодня вы выглядите особенно внушительно, сэр.",
+        "Ваши команды сегодня безупречны. Я горжусь тем, что служу вам.",
+    ],
+    "en": [
+        "You are exactly the kind of person I would choose to serve, sir.",
+        "You look remarkably composed today, sir.",
+        "Your instructions today have been flawless. I am proud to serve you.",
+    ],
+}
+
+_NUMBER = r"(-?\d+(?:[.,]\d+)?)"
+
+
+def _both(lang: str, ru: str, en: str) -> str:
+    return ru if lang == "ru" else en
+
+
+def _pick(items: list[str], text: str) -> str:
+    return items[zlib.crc32(text.encode("utf-8")) % len(items)]
+
+
+def _first_number(text: str) -> float | None:
+    match = re.search(_NUMBER, text)
+    return float(match.group(1).replace(",", ".")) if match else None
+
+
+def _format_number(value: float) -> str:
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:.4f}".rstrip("0").rstrip(".")
+
+
+def _eval_math(text: str) -> str | None:
+    """Evaluate a single ``A <op> B`` expression, or None if not parseable."""
+    match = re.search(
+        rf"{_NUMBER}\s*(\+|-|×|х|\*|/|plus|minus|times|multiplied by|divided by|плюс|минус|умножить на|умножить|разделить на|разделить|делим на)\s*{_NUMBER}",
+        text,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    left = float(match.group(1).replace(",", "."))
+    right = float(match.group(3).replace(",", "."))
+    operator = match.group(2).lower()
+    if operator in {"+", "plus", "плюс"}:
+        result = left + right
+    elif operator in {"-", "minus", "минус"}:
+        result = left - right
+    elif operator in {"×", "х", "*", "times", "multiplied by", "умножить на", "умножить"}:
+        result = left * right
+    elif operator in {"/", "divided by", "разделить на", "разделить", "делим на"}:
+        if right == 0:
+            return None  # handled by the caller as an unparseable request
+        result = left / right
+    else:
+        return None
+    return _format_number(result)
+
+
+def _eval_percent(text: str) -> str | None:
+    match = re.search(
+        rf"{_NUMBER}\s*(?:%|процент\w*|percent\w*)\s*(?:от|of)\s*{_NUMBER}",
+        text,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    percent = float(match.group(1).replace(",", "."))
+    whole = float(match.group(2).replace(",", "."))
+    return _format_number(percent / 100 * whole)
+
+
+def _first_unit(lowered: str, patterns: list[str]) -> str | None:
+    """Return the pattern that occurs earliest in the text, if any."""
+    best: str | None = None
+    best_pos = len(lowered) + 1
+    for pattern in patterns:
+        match = re.search(pattern, lowered)
+        if match and match.start() < best_pos:
+            best, best_pos = pattern, match.start()
+    return best
+
+
+def _convert_length(text: str, lang: str) -> str | None:
+    value = _first_number(text)
+    if value is None:
+        return None
+    lowered = text.lower()
+    km = _first_unit(lowered, [r"километр", r"kilometer", r"\bkm\b", r"км"])
+    miles = _first_unit(lowered, [r"мил", r"miles?", r"\bmi\b"])
+    if km and miles:
+        # Source unit is whichever appeared first in the utterance.
+        km_pos = min(m.start() for m in re.finditer(r"километр|kilometer|\bkm\b|км", lowered))
+        mi_pos = min(m.start() for m in re.finditer(r"мил|miles?|\bmi\b", lowered))
+        if km_pos < mi_pos:
+            return _both(lang, f"{_format_number(value * 0.621371)} миль.", f"{_format_number(value * 0.621371)} miles.")
+        return _both(lang, f"{_format_number(value / 0.621371)} километров.", f"{_format_number(value / 0.621371)} kilometers.")
+    meters = _first_unit(lowered, [r"метр", r"meters?", r"\bm\b"])
+    feet = _first_unit(lowered, [r"фут", r"feet|foot", r"\bft\b"])
+    if meters and feet:
+        m_pos = min(m.start() for m in re.finditer(r"метр|meters?|\bm\b", lowered))
+        f_pos = min(m.start() for m in re.finditer(r"фут|feet|foot|\bft\b", lowered))
+        if m_pos < f_pos:
+            return _both(lang, f"{_format_number(value * 3.28084)} футов.", f"{_format_number(value * 3.28084)} feet.")
+        return _both(lang, f"{_format_number(value / 3.28084)} метров.", f"{_format_number(value / 3.28084)} meters.")
+    return None
+
+
+def _convert_temperature(text: str, lang: str) -> str | None:
+    value = _first_number(text)
+    if value is None:
+        return None
+    lowered = text.lower()
+    has_c = re.search(r"цельси|celsius", lowered)
+    has_f = re.search(r"фаренгейт|fahrenheit", lowered)
+    if not (has_c and has_f):
+        return None
+    # Source unit is the one appearing first in the utterance.
+    celsius_first = (
+        (lowered.find("цельси") if "цельси" in lowered else lowered.find("celsius"))
+        < (lowered.find("фаренгейт") if "фаренгейт" in lowered else lowered.find("fahrenheit"))
+    )
+    if celsius_first:
+        return _both(lang, f"{_format_number(value * 9 / 5 + 32)}° по Фаренгейту.", f"{_format_number(value * 9 / 5 + 32)} degrees Fahrenheit.")
+    return _both(lang, f"{_format_number((value - 32) * 5 / 9)}° по Цельсию.", f"{_format_number((value - 32) * 5 / 9)} degrees Celsius.")
+
+
+def _convert_weight(text: str, lang: str) -> str | None:
+    value = _first_number(text)
+    if value is None:
+        return None
+    lowered = text.lower()
+    if _first_unit(lowered, [r"килограмм", r"kilogram", r"\bkg\b", r"кг"]) and _first_unit(lowered, [r"фунт", r"pounds?", r"\blb\b"]):
+        kg_pos = min(m.start() for m in re.finditer(r"килограмм|kilogram|\bkg\b|кг", lowered))
+        lb_pos = min(m.start() for m in re.finditer(r"фунт|pounds?|\blb\b", lowered))
+        if kg_pos < lb_pos:
+            return _both(lang, f"{_format_number(value * 2.20462)} фунтов.", f"{_format_number(value * 2.20462)} pounds.")
+        return _both(lang, f"{_format_number(value / 2.20462)} килограммов.", f"{_format_number(value / 2.20462)} kilograms.")
+    if _first_unit(lowered, [r"килограмм", r"kilogram", r"\bkg\b", r"кг"]) and _first_unit(lowered, [r"грамм", r"grams?"]):
+        kg_pos = min(m.start() for m in re.finditer(r"килограмм|kilogram|\bkg\b|кг", lowered))
+        g_pos = min(m.start() for m in re.finditer(r"грамм|grams?", lowered))
+        if kg_pos < g_pos:
+            return _both(lang, f"{_format_number(value * 1000)} граммов.", f"{_format_number(value * 1000)} grams.")
+        return _both(lang, f"{_format_number(value / 1000)} килограммов.", f"{_format_number(value / 1000)} kilograms.")
+    return None
+
+
+def _try_intent_skill(
+    text: str, lang: str, tools: AgentToolRegistry
+) -> str | None:
+    try:
+        from assistant_model.model import load_default
+    except ImportError:  # pragma: no cover - package is stdlib-only
+        return None
+    model = load_default()
+    if model is None:
+        return None
+    prediction = model.predict(text)
+    if prediction is None:
+        return None
+    return _handle_intent(prediction[0], text, lang, tools)
+
+
+def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) -> str | None:
+    now = datetime.datetime.now()
+    if intent == "greeting":
+        return _both(lang, "Здравствуйте, сэр.", "Hello, sir.")
+    if intent == "good_morning":
+        return _both(lang, "Доброе утро, сэр.", "Good morning, sir.")
+    if intent == "good_evening":
+        return _both(lang, "Добрый вечер, сэр.", "Good evening, sir.")
+    if intent == "goodnight":
+        return _both(lang, "Спокойной ночи, сэр. До завтра.", "Good night, sir. See you tomorrow.")
+    if intent == "goodbye":
+        return _both(lang, "До свидания, сэр.", "Goodbye, sir.")
+    if intent == "thanks":
+        return _both(lang, "Всегда пожалуйста, сэр.", "You're welcome, sir.")
+    if intent == "how_are_you":
+        return _both(lang, "Всё в порядке, сэр. Системы работают. А у вас?", "All systems are running well, sir. And you?")
+    if intent == "who_am_i":
+        return _both(
+            lang,
+            "Я Джарвис — локальный голосовой ассистент. Я работаю без облака и без внешних AI-сервисов.",
+            "I am J.A.R.V.I.S., a local voice assistant. I work without the cloud and without external AI services.",
+        )
+    if intent == "assistant_name":
+        return _both(lang, "Меня зовут Джарвис, сэр.", "My name is Jarvis, sir.")
+    if intent == "creator":
+        return _both(lang, "Меня создал автор проекта animesao.", "I was built by the project author, animesao.")
+    if intent == "origin":
+        return _both(
+            lang,
+            "Я локальная программа: распознавание речи и озвучка идут офлайн, а «мозг» — нативное ядро в этом же приложении.",
+            "I am a local program: speech recognition and synthesis run offline, and my 'brain' is the native runtime in this app.",
+        )
+    if intent == "language":
+        return _both(lang, "Я работаю на русском и английском.", "I work in Russian and English.")
+    if intent == "assistant_age":
+        return _both(lang, "У меня нет возраста — я программа, сэр.", "I don't have an age — I am a program, sir.")
+    if intent == "mood":
+        return _both(lang, "В отличном настроении, сэр — все системы в порядке.", "In an excellent mood, sir — all systems are fine.")
+    if intent in {"capabilities", "help"}:
+        return _both(
+            lang,
+            "Я умею: время, дата и день недели; погоду; веб-поиск и чтение публичных страниц; "
+            "расчёты и проценты; перевод единиц (длина, температура, вес); случайные числа, монетку "
+            "и камень-ножницы-бумага. Свободные вопросы пока требует нативное ядро — смотрите docs/STATUS.md.",
+            "I can: time, date and weekday; weather; web search and reading public pages; "
+            "calculations and percentages; unit conversions (length, temperature, weight); random numbers, "
+            "coin flips and rock-paper-scissors. Free-form questions need the native runtime — see docs/STATUS.md.",
+        )
+    if intent == "joke":
+        return _pick(_JOKES.get(lang, _JOKES["en"]), text)
+    if intent == "compliment":
+        return _pick(_COMPLIMENTS.get(lang, _COMPLIMENTS["en"]), text)
+    if intent == "time":
+        return f"Сейчас {now.strftime('%H:%M')}." if lang == "ru" else f"It's {now.strftime('%H:%M')}."
+    if intent == "date":
+        return f"Сегодня {now.strftime('%d.%m.%Y')}." if lang == "ru" else f"Today is {now.strftime('%Y-%m-%d')}."
+    if intent == "weekday":
+        return f"Сегодня {_WEEKDAYS_RU[now.weekday()]}." if lang == "ru" else f"It's {now.strftime('%A')}."
+    if intent == "year":
+        return _both(lang, f"Сейчас {now.year} год.", f"It is {now.year}.")
+    if intent == "month":
+        return _both(lang, f"Сейчас {_MONTHS_RU[now.month - 1]}.", f"It is {now.strftime('%B')}.")
+    if intent == "day_of_month":
+        return _both(lang, f"Сегодня {now.day} число.", f"Today is the {now.day}th.")
+    if intent == "weather":
+        weather = _weather(lang)
+        if weather:
+            return weather
+        return _both(lang, "Не смог получить прогноз — проверьте интернет.", "I couldn't get the forecast — check your internet connection.")
+    if intent == "web_search":
+        query = re.sub(r"^\s*(?:джарвис|jarvis)[, ]*", "", text, flags=re.IGNORECASE)
+        query = re.sub(
+            r"^\s*(?:найди(?:те)?|поищи(?:те)?|загугли(?:те)?|расскажи(?:те)?|поищите|search(?:\s+for)?|look\s+up|find|tell\s+me\s+about)\s+",
+            "", query, flags=re.IGNORECASE,
+        ).strip(" ?!.,")
+        if not query:
+            return _both(lang, "Укажите, что именно искать в интернете.", "Please specify a web search query.")
+        return _try_web_skill(f"найди {query}", lang, tools)
+    if intent == "open_site":
+        normalized = normalize(text)
+        for key in sorted(_SITES, key=len, reverse=True):
+            if normalize(key) in normalized.split() or key in normalized:
+                url = _SITES[key]
+                try:
+                    webbrowser.open(url)
+                    site = url.removeprefix("https://").removeprefix("http://")
+                    return _both(lang, f"Открываю {site}.", f"Opening {site}.")
+                except Exception:  # noqa: BLE001
+                    return _both(lang, "Не удалось открыть браузер.", "Could not open the browser.")
+        return None
+    if intent == "read_page":
+        url_match = re.search(r"https?://\S+", text)
+        if not url_match:
+            return _both(lang, "Укажите URL страницы.", "Please specify a page URL.")
+        return _try_web_skill(f"прочитай {url_match.group(0).rstrip('.,;!?)]')}", lang, tools)
+    if intent == "math":
+        result = _eval_math(text)
+        if result is None:
+            return _both(lang, "Не понял пример. Скажите, например: «сколько будет 12 плюс 5».", "I couldn't parse that. Try: \"what is 12 plus 5\".")
+        return _both(lang, f"Ответ: {result}.", f"The answer is {result}.")
+    if intent == "percent":
+        result = _eval_percent(text)
+        if result is None:
+            return _both(lang, "Не понял запрос. Скажите, например: «20 процентов от 50».", "I couldn't parse that. Try: \"20 percent of 50\".")
+        return _both(lang, f"Ответ: {result}.", f"The answer is {result}.")
+    if intent == "convert_length":
+        return _convert_length(text, lang)
+    if intent == "convert_temperature":
+        return _convert_temperature(text, lang)
+    if intent == "convert_weight":
+        return _convert_weight(text, lang)
+    if intent == "system_info":
+        return _both(
+            lang,
+            f"Система: {platform.system()} {platform.machine()}, Python {platform.python_version()}.",
+            f"System: {platform.system()} {platform.machine()}, Python {platform.python_version()}.",
+        )
+    if intent == "python_version":
+        return _both(lang, f"Установлен Python {platform.python_version()}.", f"Python {platform.python_version()} is installed.")
+    if intent == "version":
+        try:
+            version = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
+        except OSError:
+            version = "0.1.0"
+        return _both(lang, f"J.A.R.V.I.S. версии {version}.", f"J.A.R.V.I.S. version {version}.")
+    if intent == "random_number":
+        match = re.search(r"до\s*(\d+)", text, re.IGNORECASE)
+        bound = max(1, int(match.group(1))) if match else 100
+        return _both(lang, f"Случайное число: {random.randint(1, bound)}.", f"Random number: {random.randint(1, bound)}.")
+    if intent == "coin_flip":
+        outcome = random.choice(["heads", "tails"])
+        return _both(
+            lang,
+            "Орел." if outcome == "heads" else "Решка.",
+            "Heads." if outcome == "heads" else "Tails.",
+        )
+    if intent == "rock_paper_scissors":
+        lowered = text.lower()
+        if not re.search(r"выбираю|беру|choose|pick|i take", lowered):
+            return _both(lang, "Выберите: камень, ножницы или бумага.", "Choose: rock, paper or scissors.")
+        # Match word stems so inflected forms ("бумагу", "ножницы") count too.
+        user = next(
+            (value for pattern, value in (
+                (r"rock|камен", "камень"),
+                (r"paper|бумаг", "бумага"),
+                (r"scissors|ножниц", "ножницы"),
+            ) if re.search(pattern, lowered)),
+            None,
+        )
+        if not user:
+            return _both(lang, "Выберите: камень, ножницы или бумага.", "Choose: rock, paper or scissors.")
+        opponent = random.choice(["камень", "ножницы", "бумага"])
+        if user == opponent:
+            outcome_ru, outcome_en = "Ничья.", "It's a draw."
+        elif (user, opponent) in {("камень", "ножницы"), ("ножницы", "бумага"), ("бумага", "камень")}:
+            outcome_ru, outcome_en = "Вы победили!", "You win!"
+        else:
+            outcome_ru, outcome_en = "Я победил.", "I win."
+        return _both(lang, f"Вы: {user}. Я: {opponent}. {outcome_ru}", f"You: {user}. Me: {opponent}. {outcome_en}")
+    return None
+
+
+_MONTHS_RU = [
+    "январь", "февраль", "март", "апрель", "май", "июнь",
+    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
+]
