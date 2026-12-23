@@ -31,7 +31,8 @@ The packaged `config.json` has `backend: "native"`. There are no per-surface bac
   "native_checkpoint_artifact_manifest": "neural_runtime/qwen3_checkpoint_artifacts.json",
   "native_memory_limit_bytes": 0,
   "max_new_tokens": 220,
-  "native_stop_sequences": []
+  "native_stop_sequences": [],
+  "native_sampling": {"temperature": 0.0, "top_k": 0, "top_p": 1.0, "seed": null}
 }
 ```
 
@@ -39,6 +40,7 @@ The packaged `config.json` has `backend: "native"`. There are no per-surface bac
 - `native_model_path`: absolute local checkpoint directory. The app never downloads or substitutes model files.
 - `native_tokenizer_path`: absolute local directory of the pinned tokenizer assets. The app never downloads these files.
 - `native_model_id` and the artifact manifest identify the expected Qwen3 checkpoint; `native_memory_limit_bytes` sets the native runtime memory budget.
+- `native_sampling` selects greedy decoding (`temperature` 0) or seeded temperature/top-k/top-p sampling, validated in `brain.py` and forwarded to the native text-generation call.
 - `native_stop_sequences` is an optional list (at most 16 nonempty UTF-8 strings, 1024 bytes each); the native text stream withholds possible prefixes, suppresses the matched stop string and later output, and reports `stop_reason: stop_sequence`.
 
 The default model and tokenizer paths intentionally remain empty. An invalid/relative path, missing library, ABI mismatch, missing checkpoint, or missing tokenizer is surfaced as an error. The local checkpoint intake verifier can compare a directory with the checked-in size/hash pin, but that comparison alone does not prove upstream provenance or model compatibility. No user should be told to install Ollama or another inference service.

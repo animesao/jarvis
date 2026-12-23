@@ -30,6 +30,39 @@ class FakeResponse:
 
 
 class Qwen3TokenizerDownloaderTests(unittest.TestCase):
+    def test_download_one_retries_transient_network_errors(self) -> None:
+        import urllib.error
+
+        data = b"retry me"
+        digest = hashlib.sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            attempts = []
+
+            def flaky_urlopen(*_args, **_kwargs):
+                attempts.append(1)
+                if len(attempts) < 3:
+                    raise urllib.error.URLError("transient failure")
+                return FakeResponse(data)
+
+            with (
+                patch.object(downloader.urllib.request, "urlopen", side_effect=flaky_urlopen),
+                patch.object(downloader.time, "sleep") as sleep,
+            ):
+                downloader.download_one(Path(directory), "tiny.json", len(data), digest, False)
+            self.assertEqual(len(attempts), 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual((Path(directory) / "tiny.json").read_bytes(), data)
+
+    def test_download_one_does_not_retry_hash_mismatch(self) -> None:
+        data = b"wrong bytes"
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(
+                downloader.urllib.request, "urlopen", return_value=FakeResponse(data)
+            ) as open_url:
+                with self.assertRaises(ValueError):
+                    downloader.download_one(Path(directory), "tiny.json", len(data), "f" * 64, False)
+            self.assertEqual(open_url.call_count, 1)
+
     def test_verify_file_accepts_expected_bytes_and_rejects_size_or_hash_mismatch(self) -> None:
         data = b"pinned test bytes"
         digest = hashlib.sha256(data).hexdigest()

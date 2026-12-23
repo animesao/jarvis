@@ -21,7 +21,7 @@ class KnowledgeTests(unittest.TestCase):
         self.assertIsNone(answer_from_knowledge("", "ru"))
 
     def test_fact_base_is_substantial(self) -> None:
-        self.assertGreaterEqual(fact_count(), 75)
+        self.assertGreaterEqual(fact_count(), 100)
 
 
 class PlannerTests(unittest.TestCase):
@@ -105,3 +105,29 @@ class OnlineFallbackTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompoundEdgeCaseTests(unittest.TestCase):
+    def test_comma_and_connector_splits(self) -> None:
+        answer = try_skill("который час, и какая сегодня дата", "ru")
+        self.assertIsNotNone(answer)
+        assert answer is not None
+        self.assertIn("Сейчас ", answer)
+        self.assertIn("Сегодня ", answer)
+
+    def test_then_connector_splits(self) -> None:
+        answer = try_skill("сначала который час, потом какая сегодня дата", "ru")
+        self.assertIsNotNone(answer)
+        assert answer is not None
+        self.assertIn("Сейчас ", answer)
+        self.assertIn("Сегодня ", answer)
+
+    def test_non_atomic_compound_is_not_combined(self) -> None:
+        # The plan is discarded when a part is not locally answerable;
+        # at most the plain time regex may answer the first part.
+        answer = try_skill("который час и расскажи про смысл жизни вселенной", "ru")
+        self.assertTrue(answer is None or answer.startswith("Сейчас "))
+        self.assertNotIn("Вот что я нашёл", answer or "")
+
+    def test_single_command_is_not_planned(self) -> None:
+        self.assertTrue(try_skill("который час", "ru").startswith("Сейчас "))

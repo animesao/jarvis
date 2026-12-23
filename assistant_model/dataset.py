@@ -333,8 +333,30 @@ _EXTRA_PHRASES: dict[str, dict[str, list[str]]] = {
                   "en": ["toss a coin please", "heads or tails please", "flip the coin"]},
     "rock_paper_scissors": {"ru": ["играем камень ножницы бумага", "камень ножницы бумага, джарвис", "я беру камень"],
                             "en": ["play rock paper scissors", "rock paper scissors jarvis", "i pick scissors"]},
-}
 
+    "remember_note": {
+        "ru": ["запомни, что я люблю кофе", "запомни про погоду", "запомни, что мой день рождения 1 января",
+               "сохрани, что я люблю кофе", "запомни про работу", "запомни это"],
+        "en": ["remember that I like coffee", "remember about the weather", "remember my birthday",
+               "save that I like coffee", "remember this"],
+    },
+    "recall_note": {
+        "ru": ["что я говорил про кофе", "вспомни про погоду", "что я помнил про работу",
+               "расскажи, что я говорил про кофе", "вспомни, что я говорил"],
+        "en": ["what did I say about coffee", "remember about the weather",
+               "what did I tell you about work", "recall what I said"],
+    },
+    "list_notes": {
+        "ru": ["какие у тебя заметки", "покажи мои заметки", "перечисли заметки",
+               "какие заметки ты помнишь"],
+        "en": ["what notes do you have", "show my notes", "list my notes"],
+    },
+    "forget_note": {
+        "ru": ["забудь про кофе", "удали заметку про погоду", "забудь это",
+               "сотри заметку про работу"],
+        "en": ["forget about coffee", "delete the note about weather", "forget this"],
+    },
+}
 for _intent, _by_language in _EXTRA_PHRASES.items():
     for _language, _cores in _by_language.items():
         INTENT_PHRASES.setdefault(_intent, {}).setdefault(_language, []).extend(_cores)

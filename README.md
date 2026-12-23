@@ -75,7 +75,7 @@ python3 -m tools.install_local
 - `native_model_path` — абсолютный путь к локальному checkpoint Qwen3.
 - `native_tokenizer_path` — абсолютный путь к закреплённым локальным tokenizer assets.
 - `native_model_id` и `native_checkpoint_artifact_manifest` задают ожидаемую идентичность/lock; `native_memory_limit_bytes` ограничивает память runtime.
-- `max_new_tokens` задаёт верхнюю границу генерации; `native_stop_sequences` — необязательный список UTF-8 строк, которые native text stream подавляет и использует для ранней остановки.
+- `max_new_tokens` задаёт верхнюю границу генерации; `native_stop_sequences` — необязательный список UTF-8 строк, которые native text stream подавляет и использует для ранней остановки. `native_sampling` задаёт `temperature`/`top_k`/`top_p`/`seed` (по умолчанию `temperature: 0.0`, т.е. детерминированный greedy).
 
 Пути к модели и tokenizer оставлены пустыми намеренно. Offline intake verifier сравнивает локальные байты с указанным pin, но совпадение размера и digest само по себе не подтверждает upstream provenance или пригодность реальной модели. Не подменяйте модель фикстурой и не ослабляйте gates.
 

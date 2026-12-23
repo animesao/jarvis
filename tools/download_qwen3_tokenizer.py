@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -45,7 +46,23 @@ def verify_file(path: Path, expected_size: int, expected_sha256: str) -> None:
         )
 
 
-def download_one(directory: Path, name: str, size: int, sha256: str, force: bool) -> None:
+def download_one(directory: Path, name: str, size: int, sha256: str, force: bool, *, attempts: int = 3) -> None:
+    """Download one pinned asset, retrying transient network errors."""
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            _download_once(directory, name, size, sha256, force)
+            return
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            # Hash/size mismatches (ValueError) are deterministic and are
+            # not retried; only transport failures get another attempt.
+            last_error = error
+            if attempt + 1 < attempts:
+                time.sleep(2 ** attempt)
+    raise last_error  # type: ignore[misc]
+
+
+def _download_once(directory: Path, name: str, size: int, sha256: str, force: bool) -> None:
     destination = directory / name
     if destination.exists() and not force:
         verify_file(destination, size, sha256)
