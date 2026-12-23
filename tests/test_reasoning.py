@@ -21,7 +21,7 @@ class KnowledgeTests(unittest.TestCase):
         self.assertIsNone(answer_from_knowledge("", "ru"))
 
     def test_fact_base_is_substantial(self) -> None:
-        self.assertGreaterEqual(fact_count(), 100)
+        self.assertGreaterEqual(fact_count(), 140)
 
 
 class PlannerTests(unittest.TestCase):

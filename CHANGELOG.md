@@ -5,6 +5,14 @@ Release notes published on GitHub are extracted from the matching version sectio
 ## [Unreleased]
 
 ### Added
+- Coding-agent tools (`desktop/code_tools.py`): sandboxed file
+  read/search/write/patch and allowlisted `python -m unittest` runs
+  confined to the project root, wired to six new intent commands
+  (`run_tests`, `show_file`, `search_code`, `list_files`, `create_file`,
+  `patch_file`). Intent model retrained: 1,395 examples, 49 intents,
+  held-out accuracy 0.8961. Offline knowledge base expanded to 143
+  facts, including programming topics (errors, tests, Git, Python
+  tooling).
 - Open-project documentation: `CONTRIBUTING.md`, `SECURITY.md`,
   `docs/STATUS.md` (single source of truth for what works and what is
   blocked), issue/PR templates, and `.editorconfig`.

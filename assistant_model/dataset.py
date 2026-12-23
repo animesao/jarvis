@@ -356,6 +356,44 @@ _EXTRA_PHRASES: dict[str, dict[str, list[str]]] = {
                "сотри заметку про работу"],
         "en": ["forget about coffee", "delete the note about weather", "forget this"],
     },
+    "run_tests": {
+        "ru": ["запусти тесты", "проверь тесты", "прогони тесты",
+               "запусти все тесты", "проверь, что тесты проходят",
+               "запусти тесты модуля tests.test_notes"],
+        "en": ["run the tests", "run tests", "check the tests",
+               "run the test suite", "run tests for module tests.test_notes"],
+    },
+    "show_file": {
+        "ru": ["покажи файл brain.py", "покажи содержимое файла config.json",
+               "прочитай файл desktop/skills.py", "открой файл brain.py"],
+        "en": ["show me the file brain.py", "read the file config.json",
+               "show file desktop/skills.py", "open file brain.py"],
+    },
+    "search_code": {
+        "ru": ["найди в коде try_skill", "поищи в коде load_default",
+               "найди в проекте слово weather", "найди в коде run_tests"],
+        "en": ["search the code for try_skill", "find load_default in the code",
+               "search code for weather", "look for run_tests in the code"],
+    },
+    "list_files": {
+        "ru": ["какие файлы в проекте", "покажи файлы проекта", "перечисли файлы",
+               "какие файлы в папке desktop", "покажи файлы с расширением py"],
+        "en": ["list the project files", "show project files",
+               "what files are in the project", "list files in the desktop folder"],
+    },
+    "create_file": {
+        "ru": ["создай файл notes.txt", "создай файл hello.py с текстом привет",
+               "создай новый файл", "создай файл data.txt с текстом привет мир"],
+        "en": ["create a file notes.txt", "create file hello.py with content hello",
+               "make a new file", "create file data.txt with content hello world"],
+    },
+    "patch_file": {
+        "ru": ["в файле brain.py замени старое на новое",
+               "замени в файле config.json значение",
+               "в файле desktop/skills.py замени hello на hi"],
+        "en": ["patch file brain.py", "replace text in file config.json",
+               "in file desktop/skills.py replace hello with hi"],
+    },
 }
 for _intent, _by_language in _EXTRA_PHRASES.items():
     for _language, _cores in _by_language.items():
