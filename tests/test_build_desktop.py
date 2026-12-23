@@ -9,7 +9,12 @@ from unittest.mock import patch
 
 from tools import build_desktop
 from neural_runtime import bridge as native_bridge
-from tools.build_desktop import _patch_portaudio_cmake_minimum
+from tools.build_desktop import (
+    _expected_executable,
+    _is_supported_build_platform,
+    _patch_portaudio_cmake_minimum,
+    _pystray_hidden_import,
+)
 
 
 class PortAudioCMakeTests(unittest.TestCase):
@@ -38,6 +43,38 @@ class PortAudioCMakeTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "changed unexpectedly"):
                 _patch_portaudio_cmake_minimum(cmake_lists)
+
+
+class BuildPlatformTests(unittest.TestCase):
+    def test_supported_platforms_cover_windows_linux_and_macos(self) -> None:
+        for platform_name, machine in (
+            ("win32", "AMD64"),
+            ("linux", "x86_64"),
+            ("darwin", "arm64"),
+            ("darwin", "x86_64"),
+        ):
+            self.assertTrue(_is_supported_build_platform(platform_name, machine), (platform_name, machine))
+        for platform_name, machine in (
+            ("linux", "aarch64"),
+            ("win32", "ARM64"),
+            ("darwin", "arm32"),
+            ("freebsd", "amd64"),
+        ):
+            self.assertFalse(_is_supported_build_platform(platform_name, machine), (platform_name, machine))
+
+    def test_pystray_backend_matches_platform(self) -> None:
+        self.assertEqual(_pystray_hidden_import("win32"), "pystray._win32")
+        self.assertEqual(_pystray_hidden_import("darwin"), "pystray._darwin")
+        self.assertEqual(_pystray_hidden_import("linux"), "pystray._xorg")
+
+    def test_expected_executable_is_app_bundle_on_macos(self) -> None:
+        root = Path("/tmp/dist")
+        self.assertEqual(
+            _expected_executable(root, "darwin"),
+            root / "JARVIS.app" / "Contents" / "MacOS" / "JARVIS",
+        )
+        self.assertEqual(_expected_executable(root, "linux"), root / "JARVIS" / "JARVIS")
+        self.assertEqual(_expected_executable(root, "win32"), root / "JARVIS" / "JARVIS.exe")
 
 
 class NativeRuntimePackagingTests(unittest.TestCase):

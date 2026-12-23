@@ -1,18 +1,16 @@
 from __future__ import annotations
 
+import importlib.util
 import json
-import os
 import tempfile
 import types
 import unittest
-import urllib.request
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 
 from ai_backends.contracts import BackendError, ErrorCategory
 from ai_backends.native_backend import NativeBackendAdapter
-from ai_backends.python_backend import PythonBackendAdapter
 from brain import JarvisBrain
 from neural_runtime.bridge import (
     NativeAbiMismatchError,
@@ -188,6 +186,11 @@ class BackendOrchestrationTests(unittest.TestCase):
             self.assertEqual(error.exception.category, ErrorCategory.CONFIGURATION_INVALID)
             self.assertIn("external inference backends", error.exception.diagnostic_message)
 
+    def test_legacy_python_backend_module_is_removed(self) -> None:
+        # The Python/Ollama adapter was deleted outright instead of being
+        # kept as unreachable legacy code: there is no second inference path.
+        self.assertIsNone(importlib.util.find_spec("ai_backends.python_backend"))
+
     def test_native_stop_sequences_are_validated_and_bounded(self) -> None:
         valid = JarvisBrain(
             {"backend": "native", "native_stop_sequences": ["<|im_end|>", "готово"]},
@@ -209,171 +212,6 @@ class BackendOrchestrationTests(unittest.TestCase):
                     native_runtime_factory=NativeFactory(),
                 )
             self.assertEqual(error.exception.category, ErrorCategory.CONFIGURATION_INVALID)
-
-    def test_python_backend_refuses_remote_ollama_endpoints(self) -> None:
-        for endpoint in (
-            "http://api.example.com:11434",
-            "http://192.168.1.20:11434",
-            "http://localhost.example:11434",
-        ):
-            adapter = PythonBackendAdapter({"ollama_url": endpoint})
-            with patch.object(adapter, "_http_json") as request:
-                ready, diagnostic = adapter._ollama_ready()
-            self.assertFalse(ready)
-            self.assertIn("loopback", diagnostic)
-            request.assert_not_called()
-            with self.assertRaises(OSError):
-                adapter._http_json("/api/version")
-
-        for endpoint in (
-            "http://localhost:11434",
-            "http://127.0.0.1:11434",
-            "http://[::1]:11434",
-        ):
-            self.assertTrue(PythonBackendAdapter._is_local_ollama_url(endpoint))
-
-    def test_ollama_transport_bypasses_proxies_and_rejects_redirects(self) -> None:
-        with patch.dict(
-            os.environ,
-            {
-                "http_proxy": "http://proxy.invalid:8080",
-                "https_proxy": "http://proxy.invalid:8080",
-                "HTTP_PROXY": "http://proxy.invalid:8080",
-                "HTTPS_PROXY": "http://proxy.invalid:8080",
-                "no_proxy": "",
-                "NO_PROXY": "",
-            },
-        ):
-            adapter = PythonBackendAdapter({"ollama_url": "http://127.0.0.1:11434"})
-        handlers = adapter._ollama_opener.handlers
-        proxy_handlers = [
-            handler for handler in handlers
-            if isinstance(handler, urllib.request.ProxyHandler)
-        ]
-        redirect_handlers = [
-            handler for handler in handlers
-            if isinstance(handler, urllib.request.HTTPRedirectHandler)
-        ]
-
-        self.assertEqual(proxy_handlers, [])
-        self.assertEqual(len(redirect_handlers), 1)
-        self.assertIsNone(
-            redirect_handlers[0].redirect_request(
-                None, None, 302, "Found", {}, "https://example.org/collect"
-            )
-        )
-
-    def test_system_prompt_matches_the_provider_tool_inventory(self) -> None:
-        adapter = PythonBackendAdapter({})
-        ollama_prompt = adapter._system("en", tools_available=True)
-        transformers_prompt = adapter._system("en", tools_available=False)
-
-        self.assertIn("web_search/web_fetch tools available in this session", ollama_prompt)
-        self.assertNotIn("web_search/web_fetch tools available in this session", transformers_prompt)
-        self.assertIn("cannot verify it right now", transformers_prompt)
-
-    def test_ollama_tool_calls_are_limited_to_registered_read_only_tools(self) -> None:
-        class FakeTools:
-            def __init__(self) -> None:
-                self.calls = []
-
-            def schemas(self) -> list[dict]:
-                return [{
-                    "name": "web_search",
-                    "description": "Search public pages.",
-                    "parameters": {"type": "object", "properties": {}},
-                }]
-
-            def invoke(self, name: str, arguments: dict) -> dict:
-                self.calls.append((name, arguments))
-                if name != "web_search":
-                    raise AssertionError("unregistered tool was invoked")
-                return {"results": [{"title": "Example", "url": "https://example.org"}]}
-
-        tools = FakeTools()
-        adapter = PythonBackendAdapter(
-            {"model": "qwen3:0.6b"},
-            provider_preference="ollama",
-            tool_registry=tools,
-        )
-        tool_request = {
-            "message": {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{"function": {
-                    "name": "web_search",
-                    "arguments": {"query": "local model tools", "limit": 1},
-                }}],
-            }
-        }
-        final_response = {"message": {"role": "assistant", "content": "Found one result."}}
-        with patch.object(
-            adapter, "_http_json", side_effect=[tool_request, final_response]
-        ) as request:
-            answer = adapter._reply_ollama(
-                [{"role": "user", "content": "Find this online"}], "en"
-            )
-
-        self.assertEqual(answer, "Found one result.")
-        self.assertEqual(tools.calls, [("web_search", {"query": "local model tools", "limit": 1})])
-        first_payload = request.call_args_list[0].args[1]
-        self.assertEqual(first_payload["tools"][0]["function"]["name"], "web_search")
-        second_payload = request.call_args_list[1].args[1]
-        tool_message = next(message for message in second_payload["messages"] if message["role"] == "tool")
-        self.assertEqual(tool_message["tool_name"], "web_search")
-        self.assertIn("https://example.org", tool_message["content"])
-
-    def test_ollama_tool_calls_stop_after_the_configured_round_limit(self) -> None:
-        class FakeTools:
-            def __init__(self) -> None:
-                self.calls = 0
-
-            def schemas(self) -> list[dict]:
-                return [{
-                    "name": "web_search",
-                    "description": "Search public pages.",
-                    "parameters": {"type": "object", "properties": {}},
-                }]
-
-            def invoke(self, _name: str, _arguments: dict) -> dict:
-                self.calls += 1
-                return {"results": []}
-
-        tools = FakeTools()
-        adapter = PythonBackendAdapter(
-            {"model": "qwen3:0.6b"},
-            provider_preference="ollama",
-            tool_registry=tools,
-        )
-        repeated_tool_request = {
-            "message": {
-                "role": "assistant",
-                "content": "I need another search.",
-                "tool_calls": [{"function": {
-                    "name": "web_search",
-                    "arguments": {"query": "another search"},
-                }}],
-            }
-        }
-        with patch.object(
-            adapter,
-            "_http_json",
-            side_effect=[repeated_tool_request] * (adapter._MAX_TOOL_ROUNDS + 1),
-        ) as request:
-            answer = adapter._reply_ollama(
-                [{"role": "user", "content": "Keep searching"}], "en"
-            )
-
-        self.assertEqual(answer, "The tool request could not be completed.")
-        self.assertEqual(tools.calls, adapter._MAX_TOOL_ROUNDS)
-        self.assertEqual(request.call_count, adapter._MAX_TOOL_ROUNDS + 1)
-
-    def test_legacy_python_adapter_is_unreachable_from_application_orchestration(self) -> None:
-        with patch.object(PythonBackendAdapter, "_reply_ollama") as ollama_reply:
-            for backend in ("auto", "python", "ollama", "transformers"):
-                with self.subTest(backend=backend), self.assertRaises(BackendError):
-                    JarvisBrain({"backend": backend})
-        ollama_reply.assert_not_called()
 
     def test_invalid_backend_and_native_configuration_fail_clearly(self) -> None:
         with self.assertRaises(BackendError) as invalid_backend:

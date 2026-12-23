@@ -164,6 +164,33 @@ class DiagnosticsTests(unittest.TestCase):
         ):
             self.assertFalse(diagnostics._is_supported_64_bit_x86())
 
+        for machine in ("arm64", "x86_64"):
+            with (
+                patch.object(diagnostics.sys, "platform", "darwin"),
+                patch.object(diagnostics.platform, "machine", return_value=machine),
+                patch.object(diagnostics.ctypes, "sizeof", return_value=8),
+            ):
+                self.assertTrue(diagnostics._is_supported_64_bit_x86(), machine)
+
+    def test_darwin_portaudio_lookup_uses_bundled_sounddevice_data(self) -> None:
+        bundled = self.root / "_sounddevice_data" / "portaudio-binaries" / "libportaudio.dylib"
+        bundled.parent.mkdir(parents=True)
+        bundled.write_bytes(b"native library fixture")
+
+        class FakeSpec:
+            submodule_search_locations = [str(self.root / "_sounddevice_data")]
+
+        with (
+            patch.object(diagnostics.sys, "platform", "darwin"),
+            patch.object(diagnostics.sys, "frozen", False, create=True),
+            patch.object(
+                diagnostics.importlib.util, "find_spec", return_value=FakeSpec()
+            ),
+        ):
+            self.assertEqual(
+                diagnostics._portaudio_library_name(), str(bundled)
+            )
+
     def test_frozen_windows_portaudio_is_located_without_importing_sounddevice(self) -> None:
         bundled_library = self.root / "portaudio.dll"
         bundled_library.write_bytes(b"native library fixture")

@@ -2,7 +2,7 @@
 
 ## Scope and current readiness
 
-`brain.JarvisBrain` is the single text-inference orchestrator shared by Desktop and Web. The application constructs only `NativeBackendAdapter`, backed by the C++20 `neural_runtime` library through `neural_runtime/bridge.py`. `auto`, Python, Ollama, and Transformers are rejected as application backend choices; no inference fallback exists. `ai_backends/python_backend.py` remains only for direct legacy regression coverage and is not imported by the brain.
+`brain.JarvisBrain` is the single text-inference orchestrator shared by Desktop and Web. The application constructs only `NativeBackendAdapter`, backed by the C++20 `neural_runtime` library through `neural_runtime/bridge.py`. `auto`, Python, Ollama, and Transformers are rejected as application backend choices; no inference fallback exists. The former Python/Ollama adapter (`ai_backends/python_backend.py`) has been deleted; there is no second inference path in the tree.
 
 The Native chat path is wired to check readiness, load the configured local tokenizer/model, render the pinned chat template, and collect UTF-8 text chunks. It fails closed unless native API support, independently verified tokenizer provenance, and official-checkpoint validation all pass. The trust flags are still hard-false in the native runtime, and this checkout has no official model weights or configured model/tokenizer paths. Thus `text_generation_ready` remains false; plumbing tests with mocked trust flags are not real-model or provenance evidence.
 
@@ -15,7 +15,7 @@ The Native chat path is wired to check readiness, load the configured local toke
 | `neural_runtime.bridge` | Loads a local shared library from explicit `native_library`, `JARVIS_NATIVE_LIBRARY`, the package directory, or the source build staging directory. It does not search arbitrary system libraries, download assets, or invoke another inference engine. |
 | Desktop | Uses the shared `JarvisBrain`. The wake-word acknowledgement, offline speech stack and deterministic local skills remain separate from model readiness. |
 | Web | Uses the same `JarvisBrain` and configuration. `/api/health` reports Native readiness; `/api/chat` identifies local-skill responses separately from Native inference. |
-| `PythonBackendAdapter` | Not selectable from the app and never constructed by `JarvisBrain`; retained temporarily for isolated legacy tests during migration. |
+| ~~`PythonBackendAdapter`~~ | Deleted. `ai_backends/` now contains only the contracts, prompts, and `NativeBackendAdapter`. |
 
 ## Configuration and library/model management
 

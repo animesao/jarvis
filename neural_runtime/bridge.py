@@ -266,6 +266,13 @@ class _TextGenerationOptions(ctypes.Structure):
         ("api_version", ctypes.c_uint32),
         ("stop_sequences", ctypes.POINTER(_Utf8Span)),
         ("stop_sequence_count", ctypes.c_size_t),
+        # Sampling extension of inference API v1; see jarvis/api/c_api.h.
+        ("temperature", ctypes.c_double),
+        ("top_k", ctypes.c_uint64),
+        ("top_p", ctypes.c_double),
+        ("has_seed", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32),
+        ("seed", ctypes.c_uint64),
     ]
 
 
@@ -655,6 +662,29 @@ def _checked_nonnegative_int(value: int, name: str, maximum: int = _UINT64_MAX) 
     if value < 0 or value > maximum:
         raise ValueError(f"{name} must be between zero and {maximum}")
     return value
+
+
+def _checked_sampling_options(
+    temperature: float = 0.0,
+    top_k: int = 0,
+    top_p: float = 1.0,
+    seed: int | None = None,
+) -> tuple[float, int, float, int | None]:
+    """Validate text-generation sampling; defaults are deterministic greedy."""
+    import math
+
+    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
+        raise TypeError("temperature must be a number")
+    if not math.isfinite(float(temperature)) or float(temperature) < 0.0:
+        raise ValueError("temperature must be finite and nonnegative")
+    top_k = _checked_nonnegative_int(top_k, "top_k")
+    if isinstance(top_p, bool) or not isinstance(top_p, (int, float)):
+        raise TypeError("top_p must be a number")
+    if not math.isfinite(float(top_p)) or not 0.0 < float(top_p) <= 1.0:
+        raise ValueError("top_p must be finite and in (0, 1]")
+    if seed is not None:
+        seed = _checked_nonnegative_int(seed, "seed")
+    return float(temperature), top_k, float(top_p), seed
 
 
 def _marshal_token_ids(values: Iterable[int], name: str) -> tuple[list[int], Any]:
@@ -1384,8 +1414,17 @@ class Qwen3Model:
         max_new_tokens: int,
         *,
         stop_sequences: Iterable[str] = (),
+        temperature: float = 0.0,
+        top_k: int = 0,
+        top_p: float = 1.0,
+        seed: int | None = None,
     ) -> Qwen3TextGeneration:
-        """Create a cancellable UTF-8 stream with optional native stop strings."""
+        """Create a cancellable UTF-8 stream.
+
+        Defaults are deterministic greedy decoding. Positive ``temperature``
+        enables native sampling with optional top-k / nucleus filtering; an
+        explicit ``seed`` makes a sampling stream reproducible.
+        """
         if not self._runtime.text_generation_api_available:
             raise NativeInferenceError(
                 "loaded native library does not expose text-generation streaming",
@@ -1398,6 +1437,12 @@ class Qwen3Model:
                 "model and tokenizer must belong to the same native runtime",
                 _STATUS_INVALID_ARGUMENT,
             )
+        temperature, top_k, top_p, seed = _checked_sampling_options(
+            temperature, top_k, top_p, seed
+        )
+        sampling_requested = (
+            temperature > 0.0 or top_k != 0 or top_p != 1.0 or seed is not None
+        )
         if isinstance(stop_sequences, str):
             raise TypeError("stop_sequences must be an iterable of nonempty strings")
         encoded_stops: list[bytes] = []
@@ -1419,9 +1464,10 @@ class Qwen3Model:
                 encoded_stops.append(encoded)
         if len(encoded_stops) > _MAX_NATIVE_STOP_SEQUENCES:
             raise ValueError("at most 16 native stop sequences are supported")
-        if encoded_stops and not self._runtime.text_generation_options_api_available:
+        if (encoded_stops or sampling_requested) and not self._runtime.text_generation_options_api_available:
             raise NativeInferenceError(
-                "loaded native library does not expose text-generation stop sequences",
+                "loaded native library does not expose text-generation options "
+                "(stop sequences or sampling)",
                 _STATUS_INFERENCE_FAILED,
             )
 
@@ -1431,15 +1477,25 @@ class Qwen3Model:
         )
         stop_array = None
         stop_options = None
-        if encoded_stops:
-            stop_array = (_Utf8Span * len(encoded_stops))(
-                *(_Utf8Span(value, len(value)) for value in encoded_stops)
-            )
+        if encoded_stops or sampling_requested:
+            if encoded_stops:
+                stop_array = (_Utf8Span * len(encoded_stops))(
+                    *(_Utf8Span(value, len(value)) for value in encoded_stops)
+                )
+                stop_pointer = ctypes.cast(stop_array, ctypes.POINTER(_Utf8Span))
+            else:
+                stop_pointer = None
             stop_options = _TextGenerationOptions(
                 ctypes.sizeof(_TextGenerationOptions),
                 INFERENCE_API_VERSION,
-                ctypes.cast(stop_array, ctypes.POINTER(_Utf8Span)),
+                stop_pointer,
                 len(encoded_stops),
+                temperature,
+                top_k,
+                top_p,
+                1 if seed is not None else 0,
+                0,
+                seed if seed is not None else 0,
             )
         with self._lock:
             model_handle = self._ensure_open()
@@ -1496,6 +1552,10 @@ class Qwen3Model:
         add_generation_prompt: bool = True,
         enable_thinking: bool = True,
         stop_sequences: Iterable[str] = (),
+        temperature: float = 0.0,
+        top_k: int = 0,
+        top_p: float = 1.0,
+        seed: int | None = None,
     ) -> Qwen3TextGeneration:
         """Render the pinned chat template, then stream generated UTF-8 chunks."""
         prompt = tokenizer.render_chat(
@@ -1504,7 +1564,14 @@ class Qwen3Model:
             enable_thinking=enable_thinking,
         )
         return self.begin_text_generation(
-            tokenizer, prompt, max_new_tokens, stop_sequences=stop_sequences
+            tokenizer,
+            prompt,
+            max_new_tokens,
+            stop_sequences=stop_sequences,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            seed=seed,
         )
 
     def generate_greedy(

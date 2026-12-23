@@ -1,0 +1,124 @@
+"""Curated offline knowledge base.
+
+A small, hand-verified fact set for short factual questions, so the
+assistant can answer without the internet. Entries are matched by
+distinctive keyword phrases (longest match wins). This is deliberately
+not a general encyclopedia: anything not covered here returns ``None``
+and the caller decides whether to try the web (online) or fail closed.
+"""
+from __future__ import annotations
+
+import re
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", text.lower().replace("ё", "е"))).strip()
+
+
+# (keywords, answer_ru, answer_en) — keywords are matched as substrings of
+# the normalized question; the longest matching keyword wins.
+_FACTS: list[tuple[tuple[str, ...], str, str]] = [
+    # Capitals
+    (("столица франции", "capital of france", "франция столица"), "Столица Франции — Париж.", "The capital of France is Paris."),
+    (("столица германии", "capital of germany"), "Столица Германии — Берлин.", "The capital of Germany is Berlin."),
+    (("столица италии", "capital of italy"), "Столица Италии — Рим.", "The capital of Italy is Rome."),
+    (("столица испании", "capital of spain"), "Столица Испании — Мадрид.", "The capital of Spain is Madrid."),
+    (("столица великобритании", "capital of the united kingdom", "capital of britain", "столица британии"), "Столица Великобритании — Лондон.", "The capital of the United Kingdom is London."),
+    (("столица сша", "capital of the usa", "capital of america", "столица америки"), "Столица США — Вашингтон.", "The capital of the USA is Washington, D.C."),
+    (("столица японии", "capital of japan"), "Столица Японии — Токио.", "The capital of Japan is Tokyo."),
+    (("столица китая", "capital of china"), "Столица Китая — Пекин.", "The capital of China is Beijing."),
+    (("столица россии", "capital of russia"), "Столица России — Москва.", "The capital of Russia is Moscow."),
+    (("столица украины", "capital of ukraine"), "Столица Украины — Киев.", "The capital of Ukraine is Kyiv."),
+    (("столица казахстана", "capital of kazakhstan"), "Столица Казахстана — Астана.", "The capital of Kazakhstan is Astana."),
+    (("столица турции", "capital of turkey"), "Столица Турции — Анкара.", "The capital of Turkey is Ankara."),
+    (("столица бразилии", "capital of brazil"), "Столица Бразилии — Бразилиа.", "The capital of Brazil is Brasilia."),
+    (("столица канады", "capital of canada"), "Столица Канады — Оттава.", "The capital of Canada is Ottawa."),
+    (("столица австралии", "capital of australia"), "Столица Австралии — Канберра.", "The capital of Australia is Canberra."),
+    (("столица мексики", "capital of mexico"), "Столица Мексики — Мехико.", "The capital of Mexico is Mexico City."),
+    (("столица египта", "capital of egypt"), "Столица Египта — Каир.", "The capital of Egypt is Cairo."),
+    (("столица индии", "capital of india"), "Столица Индии — Нью-Дели.", "The capital of India is New Delhi."),
+    (("столица кореи", "capital of korea", "столица южной кореи"), "Столица Южной Кореи — Сеул.", "The capital of South Korea is Seoul."),
+    (("столица польши", "capital of poland"), "Столица Польши — Варшава.", "The capital of Poland is Warsaw."),
+    # Science / nature
+    (("скорость света", "speed of light"), "Скорость света в вакууме — 299 792 километра в секунду.", "The speed of light in a vacuum is 299,792 kilometers per second."),
+    (("ускорение свободного падения", "acceleration due to gravity"), "Ускорение свободного падения у поверхности Земли — около 9,8 м/с².", "The acceleration due to gravity at Earth's surface is about 9.8 m/s²."),
+    (("формула воды", "chemical formula of water", "из чего состоит вода"), "Вода — H₂O: два атома водорода и один атом кислорода.", "Water is H₂O: two hydrogen atoms and one oxygen atom."),
+    (("кипит вода", "кипение воды", "boiling point of water"), "Вода кипит при 100 °C на уровне моря.", "Water boils at 100 °C at sea level."),
+    (("замерзает вода", "freezing point of water"), "Вода замерзает при 0 °C на уровне моря.", "Water freezes at 0 °C at sea level."),
+    (("сколько планет", "how many planets"), "В Солнечной системе восемь планет.", "There are eight planets in the Solar System."),
+    (("самая большая планета", "largest planet"), "Самая большая планета Солнечной системы — Юпитер.", "The largest planet in the Solar System is Jupiter."),
+    (("самая маленькая планета", "smallest planet"), "Самая маленькая планета Солнечной системы — Меркурий.", "The smallest planet in the Solar System is Mercury."),
+    (("ближайшая звезда", "nearest star"), "Ближайшая к нам звезда — Солнце.", "The nearest star to us is the Sun."),
+    (("что такое фотосинтез", "what is photosynthesis"), "Фотосинтез — процесс, в котором растения превращают свет, воду и углекислый газ в глюкозу и кислород.", "Photosynthesis is the process by which plants turn light, water and carbon dioxide into glucose and oxygen."),
+    (("почему небо голубое", "why is the sky blue"), "Небо кажется голубым, потому что молекулы воздуха рассеивают синий свет сильнее всего — это рэлеевское рассеяние.", "The sky looks blue because air molecules scatter blue light the most — Rayleigh scattering."),
+    (("скорость звука", "speed of sound"), "Скорость звука в воздухе около 343 метров в секунду.", "The speed of sound in air is about 343 meters per second."),
+    (("сколько хромосом", "how many chromosomes"), "У человека 46 хромосом.", "Humans have 46 chromosomes."),
+    (("сколько костей", "how many bones"), "У взрослого человека около 206 костей.", "An adult human has about 206 bones."),
+    (("сколько зубов", "how many teeth"), "У взрослого человека обычно 32 зуба.", "Adults usually have 32 teeth."),
+    # Geography
+    (("самый большой океан", "largest ocean"), "Самый большой океан — Тихий океан.", "The largest ocean is the Pacific Ocean."),
+    (("самая длинная река", "longest river"), "Самая длинная река мира — Нил, около 6 650 километров.", "The longest river in the world is the Nile, about 6,650 kilometers."),
+    (("самая высокая гора", "tallest mountain", "highest mountain"), "Самая высокая гора — Эверест, 8 848 метров.", "The tallest mountain is Everest, 8,848 meters."),
+    (("самая глубокая впадина", "deepest ocean trench"), "Самая глубокая впадина — Марианская, около 11 034 метров.", "The deepest trench is the Mariana Trench, about 11,034 meters deep."),
+    (("самая большая страна", "largest country"), "Самая большая страна по площади — Россия.", "The largest country by area is Russia."),
+    (("самая маленькая страна", "smallest country"), "Самая маленькая страна — Ватикан.", "The smallest country is Vatican City."),
+    (("самая большая пустыня", "largest desert"), "Самая большая горячая пустыня — Сахара.", "The largest hot desert is the Sahara."),
+    # History / technology
+    (("первый человек в космосе", "first person in space", "первый в космосе"), "Первым человеком в космосе был Юрий Гагарин в 1961 году.", "The first person in space was Yuri Gagarin in 1961."),
+    (("когда закончилась вторая мировая", "when did world war ii end", "конец второй мировой"), "Вторая мировая война закончилась в 1945 году.", "World War II ended in 1945."),
+    (("кто изобрёл интернет", "who invented the internet", "изобретатель интернета"), "Интернет и Всемирную паутину разработал Тим Бернерс-Ли в 1989 году.", "Tim Berners-Lee developed the internet and the World Wide Web in 1989."),
+    (("кто создал python", "who created python", "создатель питона"), "Python создал Гвидо ван Россум в 1991 году.", "Python was created by Guido van Rossum in 1991."),
+    (("когда был создан python", "when was python created"), "Python был создан в 1991 году.", "Python was created in 1991."),
+    (("когда появилась apple", "when was apple founded"), "Apple была основана в 1976 году Стивом Джобсом, Роном Уэйном и Стивом Возняком.", "Apple was founded in 1976 by Steve Jobs, Ron Wayne and Steve Wozniak."),
+    (("когда вышел первый iphone", "when was the first iphone released"), "Первый iPhone вышел в 2007 году.", "The first iPhone was released in 2007."),
+    (("кто написал войну и мир", "who wrote war and peace"), "«Войну и мир» написал Лев Толстой.", "War and Peace was written by Leo Tolstoy."),
+    (("кто написал гамлет", "who wrote hamlet"), "«Гамлет» написал Уильям Шекспир.", "Hamlet was written by William Shakespeare."),
+    (("кто такой эйнштейн", "who is einstein"), "Альберт Эйнштейн — физик, автор теории относительности.", "Albert Einstein was a physicist, author of the theory of relativity."),
+    (("кто такой ньютон", "who is newton"), "Исаак Ньютон — физик и математик, автор законов движения и всемирного тяготения.", "Isaac Newton was a physicist and mathematician, author of the laws of motion and universal gravitation."),
+    # Math / time
+    (("число пи", "what is pi"), "Число π (пи) — около 3,14159.", "Pi (π) is about 3.14159."),
+    (("число е", "what is e", "число напер"), "Число e — около 2,71828.", "The constant e is about 2.71828."),
+    (("сколько дней в году", "how many days in a year"), "В обычном году 365 дней, в високосном — 366.", "A regular year has 365 days; a leap year has 366."),
+    (("сколько часов в сутках", "how many hours in a day"), "В сутках 24 часа.", "There are 24 hours in a day."),
+    (("сколько минут в часе", "how many minutes in an hour"), "В часе 60 минут.", "There are 60 minutes in an hour."),
+    (("сколько секунд в часе", "how many seconds in an hour"), "В часе 3 600 секунд.", "There are 3,600 seconds in an hour."),
+    (("сколько дней в неделе", "how many days in a week"), "В неделе 7 дней.", "There are 7 days in a week."),
+    (("сколько месяцев в году", "how many months in a year"), "В году 12 месяцев.", "There are 12 months in a year."),
+    (("сколько букв в русском алфавите", "how many letters in the russian alphabet"), "В русском алфавите 33 буквы.", "The Russian alphabet has 33 letters."),
+    (("сколько букв в английском алфавите", "how many letters in the english alphabet"), "В английском алфавите 26 букв.", "The English alphabet has 26 letters."),
+    # Programming
+    (("что такое api", "what is an api"), "API — программный интерфейс: набор правил, по которым программы общаются друг с другом.", "An API is a set of rules that let programs communicate with each other."),
+    (("что такое git", "what is git"), "Git — распределённая система контроля версий для кода.", "Git is a distributed version control system for code."),
+    (("что такое python", "what is python"), "Python — популярный язык программирования, известный простотой и огромной экосистемой библиотек.", "Python is a popular programming language known for its simplicity and large library ecosystem."),
+    (("что такое алгоритм", "what is an algorithm"), "Алгоритм — точная последовательность шагов для решения задачи.", "An algorithm is a precise sequence of steps to solve a task."),
+    (("что такое байт", "what is a byte"), "Байт — 8 бит; единица измерения информации.", "A byte is 8 bits, a unit of information."),
+    (("что такое бит", "what is a bit"), "Бит — наименьшая единица информации: 0 или 1.", "A bit is the smallest unit of information: 0 or 1."),
+    (("что такое сервер", "what is a server"), "Сервер — компьютер или программа, которая отвечает на запросы клиентов по сети.", "A server is a computer or program that answers client requests over a network."),
+    (("что такое браузер", "what is a browser"), "Браузер — программа для просмотра веб-страниц, например Chrome или Firefox.", "A browser is a program for viewing web pages, such as Chrome or Firefox."),
+    (("что такое операционная система", "what is an operating system"), "Операционная система управляет компьютером и запускает программы — например, Windows, Linux или macOS.", "An operating system manages the computer and runs programs — for example Windows, Linux or macOS."),
+    (("что такое компилятор", "what is a compiler"), "Компилятор переводит код с понятного человеку языка программирования в машинный код.", "A compiler translates code written in a programming language into machine code."),
+    # Nature / body
+    (("что такое луна", "what is the moon"), "Луна — естественный спутник Земли, самый яркий объект ночного неба после Солнца.", "The Moon is Earth's natural satellite, the brightest night-sky object after the Sun."),
+    (("что такое комета", "what is a comet"), "Комета — небольшое тело из льда и пыли, которое светится при приближении к Солнцу.", "A comet is a small body of ice and dust that brightens as it approaches the Sun."),
+    (("что такое вулкан", "what is a volcano"), "Вулкан — отверстие в земной коре, через которое извергаются лава, пепел и газы.", "A volcano is an opening in the Earth's crust through which lava, ash and gases erupt."),
+    (("что такое землетрясение", "what is an earthquake"), "Землетрясение — подземные толчки из-за движения тектонических плит.", "An earthquake is ground shaking caused by movement of tectonic plates."),
+    (("что такое сердце", "what is the heart"), "Сердце — мышца, перекачивающая кровь по организму.", "The heart is a muscle that pumps blood around the body."),
+]
+
+
+def answer_from_knowledge(text: str, lang: str = "ru") -> str | None:
+    """Return a curated fact answer, or ``None`` if nothing matches."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    normalized = _normalize(text)
+    best: tuple[int, str] | None = None
+    for keywords, answer_ru, answer_en in _FACTS:
+        for keyword in keywords:
+            if _normalize(keyword) in normalized:
+                if best is None or len(keyword) > best[0]:
+                    best = (len(keyword), answer_ru if lang == "ru" else answer_en)
+    return best[1] if best else None
+
+
+def fact_count() -> int:
+    return len(_FACTS)

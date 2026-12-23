@@ -6,6 +6,7 @@ The app does not call Ollama, Transformers, or a cloud inference service.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import sys
@@ -24,11 +25,64 @@ _STATIC_ASSETS = {
     "/static/app.css": ("app.css", "text/css; charset=utf-8"),
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
 }
-PORT = (
-    int(sys.argv[1])
-    if len(sys.argv) > 1 and sys.argv[1].isdigit()
-    else int(os.environ.get("PORT", 8000))
-)
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
+
+
+def _is_digit(value: object) -> bool:
+    return isinstance(value, str) and value.isdigit()
+
+
+def resolve_host(argv: list[str] | None = None, environ: dict[str, str] | None = None) -> str:
+    """Resolve the bind host: ``server.py [port] [host]`` or ``JARVIS_WEB_HOST``.
+
+    Defaults to loopback only. Binding to a non-loopback address (for example
+    ``0.0.0.0``) exposes an unauthenticated local assistant to the network, so
+    it must be requested explicitly.
+    """
+    argv = sys.argv if argv is None else argv
+    environ = os.environ if environ is None else environ
+    # The optional host is only the second positional argument when the
+    # first one is a port (``server.py [port] [host]``); otherwise a test
+    # runner's own flags must not be mistaken for a bind address.
+    if len(argv) >= 3 and _is_digit(argv[1]) and argv[2].strip():
+        host = argv[2].strip()
+    elif environ.get("JARVIS_WEB_HOST", "").strip():
+        host = environ["JARVIS_WEB_HOST"].strip()
+    else:
+        return DEFAULT_HOST
+    if any(char.isspace() for char in host) or "/" in host or host.startswith("-"):
+        raise ValueError(f"invalid web bind host: {host!r}")
+    return host
+
+
+def resolve_port(argv: list[str] | None = None, environ: dict[str, str] | None = None) -> int:
+    """Resolve the bind port: ``server.py [port]`` or ``PORT`` (default 8000)."""
+    argv = sys.argv if argv is None else argv
+    environ = os.environ if environ is None else environ
+    if len(argv) >= 2 and _is_digit(argv[1]):
+        port = int(argv[1])
+    elif _is_digit(environ.get("PORT", "")):
+        port = int(environ["PORT"])
+    else:
+        return DEFAULT_PORT
+    if not 1 <= port <= 65535:
+        raise ValueError(f"invalid web port: {port}")
+    return port
+
+
+def is_loopback_host(host: str) -> bool:
+    lowered = host.strip().lower().rstrip(".")
+    if lowered in {"localhost"} or lowered.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(lowered).is_loopback
+    except ValueError:
+        return False
+
+
+HOST = resolve_host()
+PORT = resolve_port()
 
 brain = get_brain()
 
@@ -63,6 +117,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        # Local, unauthenticated UI: keep responses from being framed or
+        # sniffed by other origins, and do not leak URLs via Referer.
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(body)
 
@@ -260,9 +319,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    host = resolve_host()
+    port = resolve_port()
+    if not is_loopback_host(host):
+        print(
+            f"[web] WARNING: binding to non-loopback host {host!r}: the UI has "
+            "no authentication and will be reachable from the network. "
+            "Use this only on a trusted network.",
+            file=sys.stderr,
+            flush=True,
+        )
     threading.Thread(target=_preload, daemon=True).start()
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"[web] J.A.R.V.I.S. онлайн: http://localhost:{PORT}", flush=True)
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"[web] J.A.R.V.I.S. онлайн: http://{host}:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -19,7 +19,7 @@ This is a staged engineering target, not a claim that the current application al
 ### 1. Native LLM completion
 
 - **Implemented in this increment:** bounded exact UTF-8 stop sequences flow through C++ → additive versioned C ABI → Python bridge → shared application adapter/config, with prefix withholding and early stop status. An experimental C++-only Qwen3 sampler now supports seeded temperature/top-k/top-p generation with synthetic tests; it is not exposed through the C ABI, bridge, or application path.
-- Extend sampled generation through an additive versioned C ABI and bridge only after defining option validation, deterministic seed semantics, cancellation, and output compatibility; retain greedy defaults and readiness/provenance gates.
+- **Done at the C ABI/bridge layer:** sampled generation (temperature/top-k/top-p, optional seed) is exposed through an additive, `struct_size`-versioned extension of `jarvis_text_generation_options` and `bridge.begin_text_generation`/`begin_chat_generation`, with validation and deterministic seeded streams. The application adapter still uses greedy defaults; wiring sampling into `NativeBackendAdapter`/config is a separate, still-pending step. Readiness/provenance gates are unchanged.
 - Independently verify immutable tokenizer/checkpoint provenance and compatibility; acquire and load the exact approved Qwen3 checkpoint without weakening trust flags.
 - Validate real-weight inference, memory limits, latency, cancellation, and Desktop/Web behavior on supported CPU platforms.
 - Keep the production text gate closed until all evidence and end-to-end checks pass.

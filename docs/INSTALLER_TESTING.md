@@ -2,7 +2,7 @@
 
 ## Automated installer smoke tests
 
-The `Release installers` workflow builds both installers first, then gives each
+The `Release installers` workflow builds all three platform packages first, then gives each
 smoke-test job the matching artifact from that same workflow run. The Windows
 job verifies the SHA-256 sidecar, silently installs on a clean Windows runner
 to Inno Setup's default per-user Local AppData directory, verifies the HKCU-only
@@ -12,7 +12,10 @@ timeout, silently uninstalls, and
 checks that application files were removed while isolated user-config and
 unrelated-data fixtures stayed unchanged. The Ubuntu 22.04 job performs the
 equivalent checksum, `.deb` installation, resource/self-test, removal, and data
-preservation checks.
+preservation checks. The macOS job verifies the zip checksum, unpacks
+`JARVIS.app`, and runs the installed `--self-test-json` mode. The macOS
+package is unsigned and not notarized; on first launch macOS Gatekeeper
+may require approving the app in System Settings.
 
 The self-test accepts an **absolute report path**, for example:
 

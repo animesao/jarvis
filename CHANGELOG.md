@@ -2,7 +2,57 @@
 
 Release notes published on GitHub are extracted from the matching version section below.
 
+## [Unreleased]
+
+### Added
+- Open-project documentation: `CONTRIBUTING.md`, `SECURITY.md`,
+  `docs/STATUS.md` (single source of truth for what works and what is
+  blocked), issue/PR templates, and `.editorconfig`.
+- Native text-generation sampling (temperature/top-k/top-p/seed) through
+  the additive C ABI extension and the Python bridge; the application
+  default remains deterministic greedy decoding and all readiness gates
+  are unchanged.
+
+### Added
+- macOS release builds (arm64/x86-64): `tools/build_desktop.py` now freezes a
+  `JARVIS.app` bundle on macOS, `tools/package_macos_app.py` packs it as a
+  zip with a SHA-256 sidecar, and the Release workflow builds, smoke-tests,
+  and publishes it alongside the Windows `.exe` and Linux `.deb`. macOS also
+  joins the regular CI matrix (Python tests and native C++ build/ctest).
+  The macOS app is unsigned and not notarized.
+
+### Added
+- Local intent model (`assistant_model/`): TF-IDF centroid classifier
+  trained on 1,241 hand-written RU/EN utterances across 39 intents
+  (held-out accuracy 0.8933), shipped as `assistant_model/model.json`
+  and wired into `desktop/skills.py`. Handles short commands offline
+  (math, percentages, unit conversions, jokes, coin flips, …) without
+  touching the neural_runtime readiness gates.
+
+### Added
+- Reasoning layer: compound requests are decomposed into verified
+  atomic steps (`assistant_model/reasoning.py`), a 78-fact offline
+  knowledge base (`assistant_model/knowledge.py`), and an online
+  fallback limited to short factual questions. Works fully offline
+  otherwise; no new dependencies, no GPU or cloud.
+
+### Changed
+- Web UI binds to `127.0.0.1` by default; non-loopback binding requires
+  an explicit `JARVIS_WEB_HOST` or second positional argument and prints
+  a warning. Security headers are sent on all responses.
+- Removed the legacy `ai_backends/python_backend.py` (Ollama/Transformers
+  adapter). There is no second inference path in the tree.
+
+### Fixed
+- Web server argument parsing no longer mistakes a test runner's flags
+  for a bind host.
+
 ## [0.1.0]
+
+> Not yet published. The installer code below exists, but the release is
+> blocked by the `bootstrap-blocked` asset lock (see
+> `docs/ASSET_PROVENANCE.md` and `docs/STATUS.md`); no installer or
+> GitHub release for 0.1.0 has been built from this checkout.
 
 ### Added
 - GitHub Actions checks for Python tests and the native C++20 build on Linux and Windows, including the pinned Qwen3 tokenizer integration tests.

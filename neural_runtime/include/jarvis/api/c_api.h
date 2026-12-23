@@ -153,6 +153,20 @@ typedef struct jarvis_text_generation_options {
     uint32_t api_version;
     const jarvis_utf8_span *stop_sequences;
     size_t stop_sequence_count;
+    /* Sampling (additive extension of inference API v1). Callers built
+     * against the pre-sampling layout pass a smaller struct_size and get
+     * deterministic greedy decoding; the sampling fields are read only
+     * when struct_size covers them. temperature 0.0 means greedy, top_k 0
+     * disables top-k, top_p 1.0 disables nucleus filtering, has_seed != 0
+     * makes seed authoritative. A caller that leaves every sampling field
+     * zero (including the aggregate-initialised legacy form) also gets
+     * greedy defaults. */
+    double temperature;
+    uint64_t top_k;
+    double top_p;
+    uint32_t has_seed;
+    uint32_t reserved; /* must be zero */
+    uint64_t seed;
 } jarvis_text_generation_options;
 
 typedef enum jarvis_text_generation_state {

@@ -69,8 +69,8 @@ _CHECK_MESSAGES = {
         "English Piper model, metadata, or MODEL_CARD is missing or invalid.",
     ),
     "runtime.portaudio": (
-        "A 64-bit x86 PortAudio library loaded without opening audio devices.",
-        "A compatible 64-bit x86 PortAudio library could not be loaded.",
+        "A 64-bit PortAudio library loaded without opening audio devices.",
+        "A compatible 64-bit PortAudio library could not be loaded.",
     ),
     "runtime.native_library": (
         "The packaged neural_runtime library loads with a compatible C ABI.",
@@ -219,16 +219,30 @@ def _valid_piper_pair(root: Path, language: str) -> bool:
     )
 
 
+def _is_supported_64_bit_platform(sys_platform: str, machine: str) -> bool:
+    """64-bit hosts the release bundles are built for (see tools/build_desktop.py).
+
+    Windows/Linux are x86-64 only (an x64 build may run under Windows 11's
+    x64 emulation on Arm64, where the process ABI check still applies).
+    macOS supports both x86-64 and arm64.
+    """
+    normalized = machine.lower()
+    x64_machine = normalized in {"amd64", "x86_64", "x64"}
+    windows_x64_compatible = sys_platform.startswith("win") and normalized in {
+        "arm64",
+        "aarch64",
+    }
+    if sys_platform.startswith(("win", "linux")):
+        return x64_machine or windows_x64_compatible
+    if sys_platform == "darwin":
+        return x64_machine or normalized in {"arm64", "aarch64"}
+    return False
+
+
 def _is_supported_64_bit_x86() -> bool:
-    machine = platform.machine().lower()
-    x64_machine = machine in {"amd64", "x86_64", "x64"}
-    # An x64 build may run under Windows 11's x64 emulation on Arm64. In that
-    # case the native machine name can be ARM64, while loading the bundled x64
-    # DLL into this process still verifies that the actual process ABI matches.
-    windows_x64_compatible = sys.platform.startswith("win") and machine in {"arm64", "aarch64"}
+    # Kept for existing callers/tests; the platform set now also covers macOS.
     return (
-        sys.platform.startswith(("win", "linux"))
-        and (x64_machine or windows_x64_compatible)
+        _is_supported_64_bit_platform(sys.platform, platform.machine())
         and ctypes.sizeof(ctypes.c_void_p) == 8
     )
 
@@ -237,6 +251,17 @@ def _portaudio_library_name() -> str | None:
     """Locate PortAudio without importing sounddevice (which calls Pa_Initialize)."""
     if sys.platform.startswith("linux"):
         return ctypes.util.find_library("portaudio")
+    if sys.platform == "darwin":
+        names = ("libportaudio.dylib",)
+        if getattr(sys, "frozen", False):
+            bundle_root = _resource_root()
+            for name in names:
+                candidate = bundle_root / name
+                if candidate.is_file():
+                    return os.fspath(candidate)
+        # The macOS sounddevice wheel bundles libportaudio.dylib under
+        # _sounddevice_data/portaudio-binaries.
+        return _find_bundled_portaudio(names)
     if not sys.platform.startswith("win"):
         return None
 
@@ -259,6 +284,11 @@ def _portaudio_library_name() -> str | None:
 
     # sounddevice's Windows fallback wheel stores the DLL in this data package.
     # find_spec locates its files without executing package or audio code.
+    return _find_bundled_portaudio(names)
+
+
+def _find_bundled_portaudio(names: tuple[str, ...]) -> str | None:
+    """Find a PortAudio binary inside the sounddevice data package, if present."""
     for package_name in ("_sounddevice_data", "sounddevice_data"):
         try:
             spec = importlib.util.find_spec(package_name)

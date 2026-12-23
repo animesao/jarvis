@@ -2,6 +2,8 @@
 
 > **Inference в приложении теперь выбирается только через собственное C++-ядро `neural_runtime`; Ollama, Transformers и облачный AI не являются runtime-путями и не используются как fallback.** Desktop и Web входят через общий `brain.py`. При этом Production-генерация пока намеренно закрыта: в checkout нет весов модели, путь к checkpoint/tokenizer пуст, а независимые provenance/readiness-гейты остаются `false`. Поэтому свободный вопрос сейчас завершится честной диагностикой, а не ответом другой моделью. Одного подключения API или синтетической фикстуры недостаточно, чтобы объявить inference готовым.
 
+> **Статус и границы:** что работает сейчас, а что заблокировано и почему — в [`docs/STATUS.md`](docs/STATUS.md). Проект открытый: участие — [`CONTRIBUTING.md`](CONTRIBUTING.md), безопасность — [`SECURITY.md`](SECURITY.md). Собственный код — MIT; веса моделей и голосовые ассеты в репозитории не хранятся.
+
 ## Локальная установка и запуск
 
 Откройте терминал в корне репозитория (`README.md` и `requirements.txt` должны быть в текущей папке). Рекомендуется Python 3.11. Скрипт установки создаёт `.venv` и ставит Python-зависимости, но не скачивает модели и не меняет `assets.lock.json`. Активировать окружение вручную не нужно.
@@ -29,7 +31,7 @@ python3 -m tools.install_local
 
 На Ubuntu, если создание `.venv` не работает, установите `python3-venv` (`sudo apt install python3-venv`). Для голосового режима на Linux также нужен PortAudio (`sudo apt install libportaudio2`).
 
-Для веб-интерфейса вместо `desktop/run.py --text` укажите `webapp/server.py` с тем же Python из `.venv`, затем откройте <http://localhost:8000>. Веб-сервер слушает на всех интерфейсах; не выставляйте его в публичную сеть. В текстовом режиме команда `выход` закрывает приложение.
+Для веб-интерфейса вместо `desktop/run.py --text` укажите `webapp/server.py` с тем же Python из `.venv`, затем откройте <http://localhost:8000>. По умолчанию сервер слушает только loopback (`127.0.0.1`); для доступа с других машин задайте явно `JARVIS_WEB_HOST=0.0.0.0` (или второй позиционный аргумент `webapp/server.py 8000 0.0.0.0`) — без аутентификации это опасно, не выставляйте его в публичную сеть. В текстовом режиме команда `выход` закрывает приложение.
 
 **Без проверенных моделей:** текстовый и веб-интерфейсы можно запустить из исходников. Для свободных ответов нужны проверенные checkpoint и токенизатор Qwen3, а для микрофона и озвучки — проверенные голосовые ассеты. На текущем заблокированном lock не запускайте `setup_assets.py` для первого знакомства: он намеренно откажет в загрузке.
 
@@ -37,10 +39,12 @@ python3 -m tools.install_local
 
 Установите CMake 3.20+ и компилятор C++ (на Windows — Visual Studio Build Tools с компонентом «Разработка классических приложений на C++», на Ubuntu — `sudo apt install cmake build-essential`). Убедитесь, что `cmake --version` работает в терминале.
 
-| Задача | Windows | Linux |
-| --- | --- | --- |
-| Собрать `neural_runtime` и проверить ABI без моделей | `python -m tools.build_local` | `python3 -m tools.build_local` |
-| Собрать desktop-папку с исполняемым файлом | `python -m tools.build_local --desktop` | `python3 -m tools.build_local --desktop` |
+| Задача | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Собрать `neural_runtime` и проверить ABI без моделей | `python -m tools.build_local` | `python3 -m tools.build_local` | `python3 -m tools.build_local` |
+| Собрать desktop-папку с исполняемым файлом | `python -m tools.build_local --desktop` | `python3 -m tools.build_local --desktop` | `python3 -m tools.build_local --desktop` |
+
+Поддерживаемые платформы релиза: Windows x64, Linux x86-64 и macOS arm64/x86-64 (Apple Silicon и Intel). Релизный workflow собирает все три: `.exe` (Inno Setup), `.deb` и `JARVIS-*-macos-*.zip` (`.app`, без подписи и нотаризации — нет Apple Developer ID).
 
 Первая команда готовит только нативную библиотеку (`build/native-runtime-package/`), не установщик. Для запуска приложения используйте команды из предыдущего раздела. Вторая команда сначала проверяет право на распространение, затем устанавливает закреплённые зависимости, загружает и проверяет голосовые ассеты и собирает `dist/JARVIS/`. **С текущим `bootstrap-blocked` она завершится до установки зависимостей и загрузки моделей.** Сборка `.exe`-установщика Inno Setup или `.deb` — отдельный этап, описанный в [документации установщиков](docs/INSTALLER_TESTING.md).
 
