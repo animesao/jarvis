@@ -11,6 +11,9 @@ import zlib
 from pathlib import Path
 
 from agent_tools import AgentToolRegistry, WebToolError
+from assistant_model import reasoning
+from assistant_model.knowledge import answer_from_knowledge
+from assistant_model.model import load_default
 from .stt import normalize
 
 _WEB_TOOLS = AgentToolRegistry()
@@ -129,7 +132,13 @@ def _try_web_skill(text: str, lang: str, tools: AgentToolRegistry) -> str | None
     return None
 
 
-def try_skill(text: str, lang: str = "ru", *, tools: AgentToolRegistry | None = None) -> str | None:
+def try_skill(
+    text: str,
+    lang: str = "ru",
+    *,
+    tools: AgentToolRegistry | None = None,
+    _plan_depth: int = 0,
+) -> str | None:
     """Return a deterministic skill response, else None so the brain handles it."""
     if not isinstance(text, str) or not text.strip():
         return None
@@ -138,6 +147,13 @@ def try_skill(text: str, lang: str = "ru", *, tools: AgentToolRegistry | None = 
     web_answer = _try_web_skill(text, lang, web_tools)
     if web_answer is not None:
         return web_answer
+
+    if _plan_depth == 0:
+        # 1) Compound requests: decompose into atomic steps, answer each
+        #    one locally, compose. Any failed step discards the plan.
+        compound_answer = _try_compound(text, lang, web_tools)
+        if compound_answer is not None:
+            return compound_answer
 
     normalized = normalize(text)
     if not normalized:
@@ -185,14 +201,90 @@ def try_skill(text: str, lang: str = "ru", *, tools: AgentToolRegistry | None = 
                 return "Не удалось открыть браузер." if lang == "ru" else "Could not open the browser."
         return None
 
-    # Trained local intent model (assistant_model): 39 intents, 1000+
-    # training utterances, ~0.89 held-out accuracy. It only handles
-    # short local commands; free-form questions still go to the brain.
+    # 2) Offline knowledge base: high-precision curated facts, no network.
+    knowledge_answer = answer_from_knowledge(text, lang)
+    if knowledge_answer is not None:
+        return knowledge_answer
+
+    # 3) Trained local intent model (assistant_model): 39 intents, 1000+
+    #    training utterances, ~0.89 held-out accuracy. It only handles
+    #    short local commands; free-form questions still go to the brain.
     intent_answer = _try_intent_skill(text, lang, web_tools)
     if intent_answer is not None:
         return intent_answer
 
+    if _plan_depth == 0 and reasoning.looks_like_factual_question(text):
+        # 4) Online fallback for short factual questions only. Offline (or
+        #    on any web error) this returns None and the brain fails
+        #    closed instead of guessing.
+        online_answer = _try_online_question(text, lang, web_tools)
+        if online_answer is not None:
+            return online_answer
+
     return None
+
+
+def _is_atomic_step(step: str, lang: str) -> bool:
+    """True when a plan step can be answered by a local mechanism."""
+    if answer_from_knowledge(step, lang) is not None:
+        return True
+    normalized = normalize(step)
+    if re.search(
+        r"который час|сколько времени|текущее время|what time|current time|"
+        r"какое сегодня число|какая сегодня дата|what.s the date|"
+        r"какой день недели|what day|погод|weather|температур|forecast|"
+        r"^(открой|откройте|запусти|go to|open)\s+\S+",
+        normalized,
+    ):
+        return True
+    model = load_default()
+    return bool(model is not None and model.predict(step) is not None)
+
+
+def _intent_of(step: str) -> str | None:
+    model = load_default()
+    if model is None:
+        return None
+    prediction = model.predict(step)
+    return prediction[0] if prediction else None
+
+
+def _try_compound(text: str, lang: str, tools: AgentToolRegistry) -> str | None:
+    result = reasoning.think(
+        text,
+        lang=lang,
+        is_atomic=lambda step: _is_atomic_step(step, lang),
+        answer_step=lambda step: try_skill(step, lang, tools=tools, _plan_depth=1),
+        intent_of=_intent_of,
+    )
+    return result.answer if result is not None else None
+
+
+def _try_online_question(text: str, lang: str, tools: AgentToolRegistry) -> str | None:
+    query = re.sub(
+        r"^\s*(?:джарвис|jarvis)[, ]*", "", text, flags=re.IGNORECASE
+    )
+    query = re.sub(
+        r"^\s*(?:что такое|кто такой|кто такая|кто это|что это|когда|где находится|почему|"
+        r"какая столица|what is|who is|when did|where is|why)\s+",
+        "", query, flags=re.IGNORECASE,
+    ).strip(" ?!.,")
+    if not query:
+        return None
+    try:
+        payload = tools.invoke("web_search", {"query": query, "limit": 3})
+    except WebToolError:
+        return None  # offline: do not guess
+    results = payload.get("results") or []
+    if not results:
+        return "Ничего не найдено." if lang == "ru" else "No results found."
+    lines = ["Результаты поиска:" if lang == "ru" else "Search results:"]
+    for index, result in enumerate(results, 1):
+        lines.append(f"{index}. {result['title']}")
+        if result.get("snippet"):
+            lines.append(result["snippet"])
+        lines.append(result["url"])
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------

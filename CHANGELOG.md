@@ -29,6 +29,13 @@ Release notes published on GitHub are extracted from the matching version sectio
   (math, percentages, unit conversions, jokes, coin flips, …) without
   touching the neural_runtime readiness gates.
 
+### Added
+- Reasoning layer: compound requests are decomposed into verified
+  atomic steps (`assistant_model/reasoning.py`), a 78-fact offline
+  knowledge base (`assistant_model/knowledge.py`), and an online
+  fallback limited to short factual questions. Works fully offline
+  otherwise; no new dependencies, no GPU or cloud.
+
 ### Changed
 - Web UI binds to `127.0.0.1` by default; non-loopback binding requires
   an explicit `JARVIS_WEB_HOST` or second positional argument and prints
