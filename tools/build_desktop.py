@@ -27,6 +27,35 @@ PORTAUDIO_URL = (
 )
 
 
+def _is_supported_build_platform(sys_platform: str, machine: str) -> bool:
+    """Windows/Linux require x86-64; macOS supports x86-64 and arm64.
+
+    Linux arm64 is intentionally not supported yet: the Debian packaging and
+    pinned voice-asset wheels are validated only for x86-64 Linux.
+    """
+    normalized = machine.lower()
+    if sys_platform.startswith(("win", "linux")):
+        return normalized in {"amd64", "x86_64", "x64"}
+    if sys_platform == "darwin":
+        return normalized in {"amd64", "x86_64", "x64", "arm64", "aarch64"}
+    return False
+
+
+def _pystray_hidden_import(sys_platform: str) -> str:
+    if sys_platform.startswith("win"):
+        return "pystray._win32"
+    if sys_platform == "darwin":
+        return "pystray._darwin"
+    return "pystray._xorg"
+
+
+def _expected_executable(dist_root: Path, sys_platform: str) -> Path:
+    """PyInstaller on macOS produces a ``.app`` bundle, not a plain folder."""
+    if sys_platform == "darwin":
+        return dist_root / "JARVIS.app" / "Contents" / "MacOS" / "JARVIS"
+    return dist_root / "JARVIS" / ("JARVIS.exe" if sys_platform.startswith("win") else "JARVIS")
+
+
 def _patch_portaudio_cmake_minimum(cmake_lists: Path) -> None:
     """Raise PortAudio's minimum CMake version for current CMake releases."""
     source_cmake = cmake_lists.read_text(encoding="utf-8")
@@ -244,11 +273,12 @@ def main() -> int:
         print(f"PortAudio DLL ready: {dll} (license: {license_file})")
         return 0
 
-    if not (sys.platform.startswith("win") or sys.platform.startswith("linux")):
-        print("Desktop release bundles are built for Windows and Linux only.", file=sys.stderr)
-        return 2
-    if platform.machine().lower() not in {"amd64", "x86_64", "x64"}:
-        print("Desktop release bundles currently require an x86-64 build host.", file=sys.stderr)
+    if not _is_supported_build_platform(sys.platform, platform.machine()):
+        print(
+            "Desktop release bundles are built for Windows x64, Linux x86-64, "
+            "and macOS x86-64/arm64 only.",
+            file=sys.stderr,
+        )
         return 2
 
     try:
@@ -292,8 +322,7 @@ def main() -> int:
         "--collect-all", "onnxruntime",
         "--collect-all", "vosk",
         "--hidden-import", "piper_tts.espeakbridge",
-        "--hidden-import", "pystray._win32" if sys.platform.startswith("win")
-        else "pystray._xorg",
+        "--hidden-import", _pystray_hidden_import(sys.platform),
     ]
     if windows_portaudio is not None:
         portaudio_dll, _ = windows_portaudio
@@ -302,13 +331,20 @@ def main() -> int:
         ])
     if sys.platform.startswith("linux"):
         args.extend(["--collect-all", "Xlib"])
+    if sys.platform == "darwin":
+        # The macOS sounddevice wheel bundles libportaudio.dylib under
+        # _sounddevice_data/portaudio-binaries; collect it so the .app is
+        # self-contained instead of relying on a system PortAudio install.
+        args.extend(["--collect-all", "sounddevice"])
     PyInstaller.__main__.run(args)
 
-    executable = ROOT / "dist" / "JARVIS" / ("JARVIS.exe" if sys.platform.startswith("win") else "JARVIS")
+    executable = _expected_executable(ROOT / "dist", sys.platform)
     if not executable.is_file():
         print(f"PyInstaller did not produce the expected executable: {executable}", file=sys.stderr)
         return 1
-    print(f"Desktop bundle ready: {ROOT / 'dist' / 'JARVIS'}")
+    # dist/JARVIS.app/Contents/MacOS/JARVIS -> dist/JARVIS.app
+    bundle = executable.parents[2] if sys.platform == "darwin" else ROOT / "dist" / "JARVIS"
+    print(f"Desktop bundle ready: {bundle}")
     return 0
 
 

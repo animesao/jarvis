@@ -4,7 +4,7 @@ This document records the current Desktop/Web integration of `neural_runtime` an
 
 ## Shared native-only backend
 
-`brain.JarvisBrain` is the shared orchestrator for Desktop and Web. It validates the same `config.json`, constructs only `NativeBackendAdapter`, forwards `reply(messages, language)`, publishes `BackendStatus`, and closes Native resources. `backend` must be `native`; `python`, `ollama`, `transformers`, and `auto` are rejected. No inference fallback is present. The old provider implementation in `ai_backends/python_backend.py` is retained only for isolated legacy regression tests and is no longer imported by `brain.py`.
+`brain.JarvisBrain` is the shared orchestrator for Desktop and Web. It validates the same `config.json`, constructs only `NativeBackendAdapter`, forwards `reply(messages, language)`, publishes `BackendStatus`, and closes Native resources. `backend` must be `native`; `python`, `ollama`, `transformers`, and `auto` are rejected. No inference fallback is present. The old Python/Ollama provider implementation has been deleted; `brain.py` has never imported it.
 
 The app configuration separates three local inputs:
 

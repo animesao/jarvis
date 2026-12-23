@@ -717,6 +717,48 @@ void test_text_and_tokenizer_c_api() {
               &generation) == JARVIS_STATUS_INVALID_ARGUMENT);
     CHECK(generation == nullptr);
 
+    // Seeded sampling through the options ABI is deterministic, and an
+    // invalid top_p is rejected before any generation state is created.
+    const jarvis_text_generation_options sampling_options{
+        static_cast<std::uint32_t>(sizeof(jarvis_text_generation_options)),
+        JARVIS_INFERENCE_API_VERSION, nullptr, 0U,
+        1.0, 0U, 1.0, 1U, 0U, 42U};
+    std::string first_sampled;
+    std::string second_sampled;
+    for (std::string *sampled : {&first_sampled, &second_sampled}) {
+        generation = nullptr;
+        CHECK(jarvis_text_generation_create_with_options(
+                  model, tokenizer, prompt.data(), prompt.size(), 4U, &sampling_options,
+                  &generation) == JARVIS_STATUS_OK);
+        if (generation != nullptr) {
+            for (;;) {
+                std::array<char, 64> next_chunk{};
+                size_t chunk_required = 0U;
+                std::uint32_t has_chunk = 0U;
+                CHECK(jarvis_text_generation_next(
+                          generation, next_chunk.data(), next_chunk.size(),
+                          &chunk_required, &has_chunk) == JARVIS_STATUS_OK);
+                if (has_chunk == 0U) {
+                    break;
+                }
+                sampled->append(next_chunk.data());
+            }
+            jarvis_text_generation_destroy(generation);
+        }
+    }
+    CHECK(!first_sampled.empty());
+    CHECK(first_sampled == second_sampled);
+
+    const jarvis_text_generation_options invalid_sampling_options{
+        static_cast<std::uint32_t>(sizeof(jarvis_text_generation_options)),
+        JARVIS_INFERENCE_API_VERSION, nullptr, 0U,
+        1.0, 0U, 0.0, 1U, 0U, 42U};
+    generation = nullptr;
+    CHECK(jarvis_text_generation_create_with_options(
+              model, tokenizer, prompt.data(), prompt.size(), 1U,
+              &invalid_sampling_options, &generation) == JARVIS_STATUS_INVALID_ARGUMENT);
+    CHECK(generation == nullptr);
+
     const std::string too_many_digits = "123456789";
     generation = nullptr;
     CHECK(jarvis_text_generation_create(model, tokenizer, too_many_digits.data(),

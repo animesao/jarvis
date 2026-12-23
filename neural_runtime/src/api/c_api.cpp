@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -73,7 +74,7 @@ struct runtime_state final {
 
 constexpr std::size_t kMaximumModelPathBytes = 32U * 1024U;
 constexpr std::string_view kCapabilitiesJson =
-    R"json({"runtime_abi_version":1,"inference_api_version":1,"model_format":"Qwen3 config.json plus single-file or sharded Safetensors","token_id_type":"uint32","logits_type":"float32","model_loading":true,"token_id_forward":true,"independent_session_kv_cache":true,"session_reset":true,"greedy_generation":true,"token_id_streaming":true,"generation_cancellation":true,"session_operations_serialized":true,"generation_poll_operations_serialized":true,"generation_cancel_thread_safe":true,"concurrent_independent_sessions":true,"sampling":false,"tokenizer_integration":true,"tokenizer_assets_verified_at_load":true,"tokenizer_assets_provenance_verified":false,"chat_template_rendering":true,"stateful_text_decoding":true,"text_generation_api":true,"text_streaming_api":true,"text_stop_sequences":true,"text_generation":false,"official_qwen3_0_6b_checkpoint_validated":false})json";
+    R"json({"runtime_abi_version":1,"inference_api_version":1,"model_format":"Qwen3 config.json plus single-file or sharded Safetensors","token_id_type":"uint32","logits_type":"float32","model_loading":true,"token_id_forward":true,"independent_session_kv_cache":true,"session_reset":true,"greedy_generation":true,"token_id_streaming":true,"generation_cancellation":true,"session_operations_serialized":true,"generation_poll_operations_serialized":true,"generation_cancel_thread_safe":true,"concurrent_independent_sessions":true,"sampling":true,"text_generation_sampling":true,"tokenizer_integration":true,"tokenizer_assets_verified_at_load":true,"tokenizer_assets_provenance_verified":false,"chat_template_rendering":true,"stateful_text_decoding":true,"text_generation_api":true,"text_streaming_api":true,"text_stop_sequences":true,"text_generation":false,"official_qwen3_0_6b_checkpoint_validated":false})json";
 
 void set_error(const std::shared_ptr<runtime_state> &state,
                const std::string_view message,
@@ -415,11 +416,17 @@ constexpr std::size_t kMaximumTotalStopSequenceBytes = 16U * 1024U;
 
 jarvis_status_code parse_text_generation_options(
     const jarvis_text_generation_options *options,
-    std::vector<std::string> &stop_sequences) {
+    std::vector<std::string> &stop_sequences,
+    jarvis::model::Qwen3SamplingOptions &sampling) {
+    sampling = jarvis::model::Qwen3SamplingOptions{};
     if (options == nullptr) {
         return JARVIS_STATUS_OK;
     }
-    if (options->struct_size < sizeof(jarvis_text_generation_options)) {
+    // The pre-sampling layout ended at stop_sequence_count. A struct_size
+    // below that minimum is malformed; a size that covers the legacy fields
+    // but not the sampling tail still means greedy defaults.
+    if (options->struct_size <
+        static_cast<std::uint32_t>(offsetof(jarvis_text_generation_options, temperature))) {
         return JARVIS_STATUS_INVALID_ARGUMENT;
     }
     if (options->api_version != JARVIS_INFERENCE_API_VERSION) {
@@ -450,6 +457,28 @@ jarvis_status_code parse_text_generation_options(
         if (std::find(stop_sequences.begin(), stop_sequences.end(), value) ==
             stop_sequences.end()) {
             stop_sequences.emplace_back(value);
+        }
+    }
+    if (options->struct_size >= sizeof(jarvis_text_generation_options)) {
+        // All-zero sampling fields are the legacy aggregate form; they mean
+        // greedy defaults (notably top_p 0.0, which would be invalid on its
+        // own). Any other combination must validate as real sampling options.
+        const bool all_zero = options->temperature == 0.0 && options->top_k == 0U &&
+                              options->top_p == 0.0 && options->has_seed == 0U &&
+                              options->reserved == 0U && options->seed == 0U;
+        if (all_zero) {
+            return JARVIS_STATUS_OK;
+        }
+        if (options->reserved != 0U || options->has_seed > 1U ||
+            !std::isfinite(options->temperature) || options->temperature < 0.0 ||
+            !std::isfinite(options->top_p) || options->top_p <= 0.0 || options->top_p > 1.0) {
+            return JARVIS_STATUS_INVALID_ARGUMENT;
+        }
+        sampling.temperature = options->temperature;
+        sampling.top_k = static_cast<std::size_t>(options->top_k);
+        sampling.top_p = options->top_p;
+        if (options->has_seed != 0U) {
+            sampling.seed = options->seed;
         }
     }
     return JARVIS_STATUS_OK;
@@ -1550,14 +1579,15 @@ jarvis_status_code jarvis_text_generation_create_with_options(
 
     try {
         std::vector<std::string> stop_sequences;
+        jarvis::model::Qwen3SamplingOptions sampling;
         const jarvis_status_code options_status =
-            parse_text_generation_options(options, stop_sequences);
+            parse_text_generation_options(options, stop_sequences, sampling);
         if (options_status != JARVIS_STATUS_OK) {
             const std::string_view message = options_status == JARVIS_STATUS_INVALID_UTF8
                 ? "text-generation stop sequence is not valid UTF-8"
                 : options_status == JARVIS_STATUS_ABI_MISMATCH
                     ? "unsupported inference API version in text-generation options"
-                    : "text-generation stop-sequence options are invalid";
+                    : "text-generation options are invalid";
             return fail(model->runtime, options_status, message);
         }
         const auto &native_tokenizer = tokenizer->implementation->implementation;
@@ -1610,9 +1640,10 @@ jarvis_status_code jarvis_text_generation_create_with_options(
         }
 
         auto native_generator =
-            model->implementation->implementation.create_greedy_generator(
+            model->implementation->implementation.create_generator(
                 std::move(prompt), effective_max,
-                static_cast<std::size_t>(tokenizer->implementation->eos_token_id));
+                static_cast<std::size_t>(tokenizer->implementation->eos_token_id),
+                sampling);
         auto token_generation = std::make_unique<jarvis_generation>(
             model->runtime, model->implementation, std::move(native_generator));
         *out_generation = new jarvis_text_generation(

@@ -52,7 +52,7 @@ messages
   → [not implemented] production checkpoint verification, stochastic sampling, app text readiness
 ```
 
-`Qwen3DecoderLayer` still accepts caller-provided F32 `[B,S,H]` hidden states. `Qwen3Model` accepts token IDs as F32 `[B,S]`, reads dimensions from validated config, and runs every configured layer. Its optional cache stores per-layer F32 K/V; its generation API is single-sequence greedy only. Architecture dimensions must come from the model config and must not be inferred from this diagram.
+`Qwen3DecoderLayer` still accepts caller-provided F32 `[B,S,H]` hidden states. `Qwen3Model` accepts token IDs as F32 `[B,S]`, reads dimensions from validated config, and runs every configured layer. Its optional cache stores per-layer F32 K/V; its generation API is single-sequence and defaults to greedy decoding (seeded temperature/top-k/top-p sampling is available through `create_generator`). Architecture dimensions must come from the model config and must not be inferred from this diagram.
 
 ## Component rules
 

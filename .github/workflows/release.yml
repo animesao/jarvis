@@ -149,12 +149,24 @@ jobs:
             platform_label: Linux x86-64 (Ubuntu 22.04)
             release_artifact: installers-linux
             dry_run_artifact: installer-linux-dry-run
+          - os: macos-latest
+            platform_label: macOS arm64
+            release_artifact: installers-macos
+            dry_run_artifact: installer-macos-dry-run
     steps:
       - name: Check out source
         uses: actions/checkout@v7
 
       - name: Set up Python 3.11 on Windows
         if: runner.os == 'Windows'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-release.txt
+
+      - name: Set up Python 3.11 on macOS
+        if: runner.os == 'macOS'
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -184,6 +196,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-release.txt
 
+      - name: Install pinned desktop dependencies on macOS
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-release.txt
+
       - name: Download and verify locked offline voice assets on Linux
         if: runner.os == 'Linux'
         run: |
@@ -204,6 +222,16 @@ jobs:
 
       - name: Freeze the desktop application on Windows
         if: runner.os == 'Windows'
+        run: python tools/build_desktop.py
+
+      - name: Download and verify locked offline voice assets on macOS
+        if: runner.os == 'macOS'
+        run: |
+          python setup_assets.py
+          python setup_assets.py --verify
+
+      - name: Freeze the desktop application on macOS
+        if: runner.os == 'macOS'
         run: python tools/build_desktop.py
 
       - name: Build and verify Linux Debian package
@@ -336,6 +364,51 @@ jobs:
           }
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary -Encoding utf8
 
+      - name: Package and verify macOS app
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          PLATFORM_LABEL: ${{ matrix.platform_label }}
+          RELEASE_ARTIFACT: ${{ matrix.release_artifact }}
+          DRY_RUN_ARTIFACT: ${{ matrix.dry_run_artifact }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_name="JARVIS-${VERSION}-macos-arm64.zip"
+          python tools/package_macos_app.py --version "$VERSION"
+          package_path="release/${package_name}"
+          checksum_path="${package_path}.sha256"
+          test -s "$package_path"
+          test -s "$checksum_path"
+          (cd release && shasum -a 256 -c "$(basename "$checksum_path")")
+          if ! unzip -l "$package_path" | grep -q 'JARVIS.app/Contents/MacOS/JARVIS'; then
+            echo "macOS package is missing the application executable" >&2
+            exit 1
+          fi
+          installer_hash="$(shasum -a 256 "$package_path" | awk '{print $1}')"
+          installer_size="$(stat -f '%z' "$package_path")"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            artifact_name="$DRY_RUN_ARTIFACT"
+          else
+            artifact_name="$RELEASE_ARTIFACT"
+          fi
+          {
+            echo "## Installer build: ${PLATFORM_LABEL}"
+            echo
+            echo "- Version: \`${VERSION}\`"
+            echo "- Commit SHA: \`${GITHUB_SHA}\`"
+            echo "- Build platform: \`${PLATFORM_LABEL}\` on \`${RUNNER_OS}\`"
+            echo "- Installer: \`${package_name}\` (${installer_size} bytes)"
+            echo "- SHA-256: \`${installer_hash}\` (verified with \`shasum -c\`)"
+            echo "- Checksum file: \`${package_name}.sha256\`"
+            echo "- Actions Artifact: \`${artifact_name}\`"
+            echo "- Note: unsigned and not notarized (no Apple Developer ID in this repository)."
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo
+              echo "> DRY RUN — no GitHub Release was published."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload tagged-release installer files
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
@@ -416,10 +489,41 @@ jobs:
         shell: bash
         run: bash tools/smoke_test_linux.sh
 
+  smoke-test-macos:
+    name: Smoke test macOS app
+    needs: [validate-release, build-installers]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out smoke-test scripts
+        uses: actions/checkout@v7
+
+      - name: Download tagged-release macOS app
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: installers-macos
+          path: release-artifacts
+
+      - name: Download dry-run macOS app
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-macos-dry-run
+          path: release-artifacts
+
+      - name: Verify checksum and run installed self-test
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+        shell: bash
+        run: bash tools/smoke_test_macos.sh
+
   summarize-dry-run:
     name: Verify dry-run artifacts and summarize
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    needs: [validate-release, test-release, build-installers, smoke-test-windows, smoke-test-linux]
+    needs: [validate-release, test-release, build-installers, smoke-test-windows, smoke-test-linux, smoke-test-macos]
     runs-on: ubuntu-22.04
     steps:
       - name: Download Windows dry-run artifact
@@ -433,6 +537,12 @@ jobs:
         with:
           name: installer-linux-dry-run
           path: dry-run/linux
+
+      - name: Download macOS dry-run artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-macos-dry-run
+          path: dry-run/macos
 
       - name: Download dry-run release notes
         uses: actions/download-artifact@v8
@@ -449,14 +559,18 @@ jobs:
           set -euo pipefail
           windows_name="JARVIS-${VERSION}-windows-x64-setup.exe"
           linux_name="JARVIS-${VERSION}-linux-x64.deb"
+          macos_name="JARVIS-${VERSION}-macos-arm64.zip"
           windows_file="dry-run/windows/${windows_name}"
           linux_file="dry-run/linux/${linux_name}"
+          macos_file="dry-run/macos/${macos_name}"
           windows_checksum="${windows_name}.sha256"
           linux_checksum="${linux_name}.sha256"
+          macos_checksum="${macos_name}.sha256"
           notes_file='dry-run/notes/release-notes.md'
 
           windows_file_count="$(find dry-run/windows -type f | wc -l)"
           linux_file_count="$(find dry-run/linux -type f | wc -l)"
+          macos_file_count="$(find dry-run/macos -type f | wc -l)"
           notes_file_count="$(find dry-run/notes -type f | wc -l)"
           [[ "$windows_file_count" -eq 2 ]] || {
             echo "Expected exactly two Windows artifact files, found $windows_file_count" >&2
@@ -464,6 +578,10 @@ jobs:
           }
           [[ "$linux_file_count" -eq 2 ]] || {
             echo "Expected exactly two Linux artifact files, found $linux_file_count" >&2
+            exit 1
+          }
+          [[ "$macos_file_count" -eq 2 ]] || {
+            echo "Expected exactly two macOS artifact files, found $macos_file_count" >&2
             exit 1
           }
           [[ "$notes_file_count" -eq 1 ]] || {
@@ -474,17 +592,23 @@ jobs:
           test -s "dry-run/windows/${windows_checksum}"
           test -s "$linux_file"
           test -s "dry-run/linux/${linux_checksum}"
+          test -s "$macos_file"
+          test -s "dry-run/macos/${macos_checksum}"
           test -s "$notes_file"
           (cd dry-run/windows && sha256sum --check "$windows_checksum")
           (cd dry-run/linux && sha256sum --check "$linux_checksum")
+          (cd dry-run/macos && sha256sum --check "$macos_checksum")
 
           windows_size="$(stat -c '%s' "$windows_file")"
           linux_size="$(stat -c '%s' "$linux_file")"
+          macos_size="$(stat -c '%s' "$macos_file")"
           windows_checksum_size="$(stat -c '%s' "dry-run/windows/${windows_checksum}")"
           linux_checksum_size="$(stat -c '%s' "dry-run/linux/${linux_checksum}")"
+          macos_checksum_size="$(stat -c '%s' "dry-run/macos/${macos_checksum}")"
           notes_size="$(stat -c '%s' "$notes_file")"
           windows_hash="$(sha256sum "$windows_file" | awk '{print $1}')"
           linux_hash="$(sha256sum "$linux_file" | awk '{print $1}')"
+          macos_hash="$(sha256sum "$macos_file" | awk '{print $1}')"
           notes_hash="$(sha256sum "$notes_file" | awk '{print $1}')"
           {
             echo "## J.A.R.V.I.S. release dry-run results"
@@ -505,6 +629,12 @@ jobs:
             echo "- SHA-256: \`${linux_hash}\` (downloaded checksum verified)"
             echo "- Checksum file: \`${linux_checksum}\` (${linux_checksum_size} bytes)"
             echo
+            echo "### macOS app (unsigned, not notarized)"
+            echo "- Artifact: \\`installer-macos-dry-run\\`"
+            echo "- File: \\`${macos_name}\\` (${macos_size} bytes)"
+            echo "- SHA-256: \\`${macos_hash}\\` (downloaded checksum verified)"
+            echo "- Checksum file: \\`${macos_checksum}\\` (${macos_checksum_size} bytes)"
+            echo
             echo "### Release notes"
             echo "- Artifact: \`release-notes-dry-run\`"
             echo "- File: \`release-notes.md\` (${notes_size} bytes)"
@@ -513,6 +643,7 @@ jobs:
             echo "### Installer smoke tests"
             echo "- Windows x64 (\`windows-latest\`): checksum, installation, bundled assets, installed self-test, uninstall, and user-data preservation passed."
             echo "- Linux x86-64 (\`ubuntu-22.04\`): checksum, package installation, bundled assets, installed self-test, uninstall, and user-data preservation passed."
+            echo "- macOS arm64 (\\`macos-latest\\`): checksum, unpacked .app, and installed self-test passed (unsigned, not notarized)."
             echo
             echo "> DRY RUN — installer installation tests passed. No GitHub Release was published."
             echo "> No version tag was created or pushed."
@@ -521,7 +652,7 @@ jobs:
   publish-release:
     name: Publish GitHub release
     if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [validate-release, test-release, build-installers, smoke-test-windows, smoke-test-linux]
+    needs: [validate-release, test-release, build-installers, smoke-test-windows, smoke-test-linux, smoke-test-macos]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -544,6 +675,12 @@ jobs:
           name: installers-linux
           path: release-assets
 
+      - name: Download macOS app
+        uses: actions/download-artifact@v8
+        with:
+          name: installers-macos
+          path: release-assets
+
       - name: Verify tag artifacts and create GitHub release
         if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') }}
         env:
@@ -557,9 +694,11 @@ jobs:
             "JARVIS-${VERSION}-windows-x64-setup.exe.sha256"
             "JARVIS-${VERSION}-linux-x64.deb"
             "JARVIS-${VERSION}-linux-x64.deb.sha256"
+            "JARVIS-${VERSION}-macos-arm64.zip"
+            "JARVIS-${VERSION}-macos-arm64.zip.sha256"
           )
-          if [[ "$(find release-assets -type f | wc -l)" -ne 4 ]]; then
-            echo "Expected exactly four installer/checksum files in release-assets" >&2
+          if [[ "$(find release-assets -type f | wc -l)" -ne 6 ]]; then
+            echo "Expected exactly six installer/checksum files in release-assets" >&2
             exit 1
           fi
           for file in "${expected[@]}"; do
@@ -569,6 +708,7 @@ jobs:
             cd release-assets
             sha256sum --check "JARVIS-${VERSION}-windows-x64-setup.exe.sha256"
             sha256sum --check "JARVIS-${VERSION}-linux-x64.deb.sha256"
+            sha256sum --check "JARVIS-${VERSION}-macos-arm64.zip.sha256"
           )
           test -s release-notes/release-notes.md
           mapfile -t files < <(printf '%s\n' "${expected[@]/#/release-assets/}" | sort)
