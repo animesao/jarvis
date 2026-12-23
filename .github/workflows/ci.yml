@@ -35,9 +35,21 @@ jobs:
         run: python -m compileall -q agent_tools.py brain.py setup_assets.py desktop webapp tools tests
 
       - name: Report release readiness (informational)
+        if: runner.os != 'Windows'
         # Expected to report blockers until provenance gates pass; the
         # release workflow itself is the enforcing gate.
         run: python tools/check_release_readiness.py || echo "Release is blocked (expected until provenance gates pass)."
+
+      - name: Report release readiness on Windows (informational)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # Informational only: capture output and always succeed, since
+        # `cmd || ...` is not reliable under Actions' pwsh wrapper when a
+        # native command exits non-zero.
+        run: |
+          $output = python tools/check_release_readiness.py 2>&1
+          $output | ForEach-Object { Write-Host "$_" }
+          Write-Host "Release readiness is informational; the release workflow enforces the gates."
 
       - name: Run Python tests
         if: runner.os != 'Windows'
