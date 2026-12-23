@@ -191,6 +191,68 @@ class BackendOrchestrationTests(unittest.TestCase):
         # kept as unreachable legacy code: there is no second inference path.
         self.assertIsNone(importlib.util.find_spec("ai_backends.python_backend"))
 
+    def test_native_sampling_is_validated_and_forwarded(self) -> None:
+        for sampling in (
+            {"temperature": -0.1},
+            {"temperature": "hot"},
+            {"top_k": -1},
+            {"top_k": 1.5},
+            {"top_p": 0.0},
+            {"top_p": 1.5},
+            {"seed": -1},
+            {"seed": "42"},
+            "not-a-dict",
+        ):
+            with self.subTest(sampling=sampling), self.assertRaises(BackendError) as error:
+                JarvisBrain({"backend": "native", "native_sampling": sampling})
+            self.assertEqual(error.exception.category, ErrorCategory.CONFIGURATION_INVALID)
+
+        # A valid sampling configuration is forwarded to the native call.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoint = root / "checkpoint"
+            checkpoint.mkdir()
+            (checkpoint / "config.json").write_text(
+                json.dumps({"model_type": "qwen3"}), encoding="utf-8"
+            )
+            (checkpoint / "model.safetensors").write_bytes(b"synthetic test fixture")
+            tokenizer_path = root / "tokenizer"
+            tokenizer_path.mkdir()
+            config = {
+                "backend": "native",
+                "native_model_path": str(checkpoint),
+                "native_tokenizer_path": str(tokenizer_path),
+                "max_new_tokens": 32,
+                "native_sampling": {"temperature": 0.7, "top_k": 40, "top_p": 0.9, "seed": 42},
+            }
+            trusted_fake_capabilities = {
+                "tokenizer_integration": True,
+                "text_generation_api": True,
+                "text_generation": True,
+                "tokenizer_assets_provenance_verified": True,
+                "official_qwen3_0_6b_checkpoint_validated": True,
+            }
+            with patch.dict(FakeRuntime.capabilities, trusted_fake_capabilities):
+                factory = NativeFactory()
+                brain = JarvisBrain(config, native_runtime_factory=factory)
+                try:
+                    self.assertEqual(
+                        brain.reply(
+                            [{"role": "user", "content": "hello"}],
+                            language="en",
+                            conversation_id="test-sampling",
+                        ),
+                        "native answer",
+                    )
+                    model = factory.runtimes[0].models[0]
+                    options = model.chat_calls[0][3]
+                    self.assertEqual(options["temperature"], 0.7)
+                    self.assertEqual(options["top_k"], 40)
+                    self.assertEqual(options["top_p"], 0.9)
+                    self.assertEqual(options["seed"], 42)
+                finally:
+                    brain.close()
+
     def test_native_stop_sequences_are_validated_and_bounded(self) -> None:
         valid = JarvisBrain(
             {"backend": "native", "native_stop_sequences": ["<|im_end|>", "готово"]},

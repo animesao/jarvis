@@ -15,6 +15,9 @@ jobs:
   test:
     name: Tests · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # Fail fast instead of hanging for hours when a runner stalls
+    # (the macOS job was cancelled after ~15 minutes with no output).
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +33,11 @@ jobs:
 
       - name: Compile Python modules
         run: python -m compileall -q agent_tools.py brain.py setup_assets.py desktop webapp tools tests
+
+      - name: Report release readiness (informational)
+        # Expected to report blockers until provenance gates pass; the
+        # release workflow itself is the enforcing gate.
+        run: python tools/check_release_readiness.py || echo "Release is blocked (expected until provenance gates pass)."
 
       - name: Run Python tests
         if: runner.os != 'Windows'
@@ -64,6 +72,7 @@ jobs:
           }
 
       - name: Download and verify pinned Qwen3 tokenizer assets
+        timeout-minutes: 10
         run: python tools/download_qwen3_tokenizer.py
 
       - name: Configure native runtime
@@ -73,10 +82,12 @@ jobs:
           -DJARVIS_REQUIRE_QWEN3_TOKENIZER_ASSETS=ON
 
       - name: Build native runtime on Linux
+        timeout-minutes: 15
         if: runner.os == 'Linux'
         run: cmake --build build/native --config Release --parallel 2
 
       - name: Build native runtime on macOS
+        timeout-minutes: 15
         if: runner.os == 'macOS'
         run: cmake --build build/native --config Release --parallel 2
 
@@ -107,6 +118,7 @@ jobs:
         run: ctest --test-dir build/native -C Release --output-on-failure
 
       - name: Run native tests on macOS
+        timeout-minutes: 10
         if: runner.os == 'macOS'
         run: ctest --test-dir build/native -C Release --output-on-failure
 

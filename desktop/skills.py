@@ -605,6 +605,8 @@ def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) 
         except OSError:
             version = "0.1.0"
         return _both(lang, f"J.A.R.V.I.S. версии {version}.", f"J.A.R.V.I.S. version {version}.")
+    if intent in {"remember_note", "recall_note", "list_notes", "forget_note"}:
+        return _handle_note(intent, text, lang)
     if intent == "random_number":
         match = re.search(r"до\s*(\d+)", text, re.IGNORECASE)
         bound = max(1, int(match.group(1))) if match else 100
@@ -641,6 +643,69 @@ def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) 
         return _both(lang, f"Вы: {user}. Я: {opponent}. {outcome_ru}", f"You: {user}. Me: {opponent}. {outcome_en}")
     return None
 
+
+
+_notes_store = None
+
+
+def _get_notes_store():
+    global _notes_store
+    if _notes_store is None:
+        from .notes import NotesStore
+
+        _notes_store = NotesStore()
+    return _notes_store
+
+
+def _note_key(text: str) -> str | None:
+    """Extract a note key from phrases like 'вспомни про кофе'."""
+    match = re.search(r"\b(?:про|about)\s+([^?.,!]+)", text, re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    remainder = re.sub(
+        r"^\s*(?:джарвис|jarvis)?[, ]*(?:запомни|сохрани|вспомни|забудь|удали|сотри|"
+        r"remember|save|forget|delete|recall)?[, ]*(?:что|that)?\s*",
+        "", text, flags=re.IGNORECASE,
+    ).strip(" ?!.,")
+    return remainder or None
+
+
+def _handle_note(intent: str, text: str, lang: str) -> str | None:
+    store = _get_notes_store()
+    if intent == "list_notes":
+        keys = store.list_keys()
+        if not keys:
+            return _both(lang, "Заметок пока нет.", "No notes yet.")
+        listing = ", ".join(keys)
+        return _both(lang, f"Заметки: {listing}.", f"Notes: {listing}.")
+    key = _note_key(text)
+    if not key:
+        return _both(lang, "Не понял, про что. Скажите, например: «запомни про кофе».", "I did not get the topic. Try: 'remember about coffee'.")
+    if intent == "remember_note":
+        note_text = re.sub(
+            r"^\s*(?:джарвис|jarvis)?[, ]*(?:запомни|сохрани|remember|save)?[, ]*(?:что|that)?\s*",
+            "", text, flags=re.IGNORECASE,
+        ).strip(" ?!.,")
+        # "запомни про кофе, что я люблю капучино" -> keep only the fact.
+        note_text = re.sub(r"^(?:про|about)\s+[^,]+,\s*", "", note_text, flags=re.IGNORECASE)
+        note_text = re.sub(r"^(?:что|that)\s+", "", note_text, flags=re.IGNORECASE).strip(" ?!.,")
+        if not note_text:
+            return _both(lang, "Что именно запомнить?", "What should I remember?")
+        try:
+            store.remember(key, note_text)
+        except ValueError:
+            return _both(lang, "Не удалось сохранить заметку.", "Could not save the note.")
+        return _both(lang, f"Запомнил про «{key}».", f"Remembered about '{key}'.")
+    if intent == "recall_note":
+        found = store.recall(key)
+        if not found:
+            return _both(lang, f"Не нашёл заметки про «{key}».", f"I have no note about '{key}'.")
+        return _both(lang, f"Про «{key}»: {found}", f"About '{key}': {found}")
+    if intent == "forget_note":
+        if store.forget(key):
+            return _both(lang, f"Забыл про «{key}».", f"Forgot about '{key}'.")
+        return _both(lang, f"Не нашёл заметки про «{key}».", f"I have no note about '{key}'.")
+    return None
 
 _MONTHS_RU = [
     "январь", "февраль", "март", "апрель", "май", "июнь",

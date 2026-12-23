@@ -184,6 +184,54 @@ class JarvisBrain:
                 "application",
                 "native stop sequences exceed the 16 KiB total limit",
             )
+        sampling = config.get("native_sampling", {})
+        if not isinstance(sampling, dict):
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_sampling must be an object",
+            )
+        temperature = sampling.get("temperature", 0.0)
+        if (
+            isinstance(temperature, bool)
+            or not isinstance(temperature, (int, float))
+            or temperature < 0
+            or temperature != temperature  # NaN
+            or temperature in (float("inf"), float("-inf"))
+        ):
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_sampling.temperature must be a finite nonnegative number",
+            )
+        top_k = sampling.get("top_k", 0)
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 0:
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_sampling.top_k must be a nonnegative integer",
+            )
+        top_p = sampling.get("top_p", 1.0)
+        if (
+            isinstance(top_p, bool)
+            or not isinstance(top_p, (int, float))
+            or not 0 < top_p <= 1
+            or top_p != top_p
+        ):
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_sampling.top_p must be a number in (0, 1]",
+            )
+        seed = sampling.get("seed", None)
+        if seed is not None and (
+            isinstance(seed, bool) or not isinstance(seed, int) or seed < 0
+        ):
+            raise BackendError(
+                ErrorCategory.CONFIGURATION_INVALID,
+                "application",
+                "native_sampling.seed must be null or a nonnegative integer",
+            )
         return "native"
 
     def _build_adapter(self, identity: str):

@@ -1174,6 +1174,13 @@ class NativeBackendAdapter:
         configured_stops = self.config.get("native_stop_sequences", [])
         if configured_stops:
             generation_options["stop_sequences"] = configured_stops
+        sampling = self.config.get("native_sampling", {})
+        if isinstance(sampling, dict) and sampling:
+            generation_options["temperature"] = sampling.get("temperature", 0.0)
+            generation_options["top_k"] = sampling.get("top_k", 0)
+            generation_options["top_p"] = sampling.get("top_p", 1.0)
+            if sampling.get("seed") is not None:
+                generation_options["seed"] = sampling["seed"]
         try:
             try:
                 generation = model.begin_chat_generation(
