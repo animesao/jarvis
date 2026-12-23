@@ -94,11 +94,12 @@ def _try_code_command(text: str, lang: str) -> str | None:
     return None
 
 
-def _weather(lang: str = "ru") -> str | None:
+def _weather(lang: str = "ru", city: str | None = None) -> str | None:
     try:
-        req = urllib.request.Request(
-            "https://wttr.in/?format=j1", headers={"User-Agent": "curl/8"}
-        )
+        from urllib.parse import quote
+
+        url = f"https://wttr.in/{quote(city)}?format=j1" if city else "https://wttr.in/?format=j1"
+        req = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
         with urllib.request.urlopen(req, timeout=6) as response:
             import json
 
@@ -177,6 +178,9 @@ def _try_web_skill(text: str, lang: str, tools: AgentToolRegistry) -> str | None
     return None
 
 
+_last_answer: str | None = None
+
+
 def try_skill(
     text: str,
     lang: str = "ru",
@@ -184,7 +188,26 @@ def try_skill(
     tools: AgentToolRegistry | None = None,
     _plan_depth: int = 0,
 ) -> str | None:
-    """Return a deterministic skill response, else None so the brain handles it."""
+    """Return a deterministic skill response, else None so the brain handles it.
+
+    Top-level answers are remembered so the ``repeat`` intent can replay
+    the last one; compound sub-steps (``_plan_depth > 0``) do not
+    overwrite it.
+    """
+    global _last_answer
+    answer = _try_skill_inner(text, lang, tools=tools, _plan_depth=_plan_depth)
+    if answer and _plan_depth == 0:
+        _last_answer = answer
+    return answer
+
+
+def _try_skill_inner(
+    text: str,
+    lang: str = "ru",
+    *,
+    tools: AgentToolRegistry | None = None,
+    _plan_depth: int = 0,
+) -> str | None:
     if not isinstance(text, str) or not text.strip():
         return None
     text = text.strip()
@@ -231,7 +254,12 @@ def try_skill(
         return f"It's {now.strftime('%A')}."
 
     if re.search(r"(погод|weather|температур|дожд|снег|forecast)", normalized):
-        weather = _weather(lang)
+        city_match = re.search(
+            r"(?:погод[а-я]*|weather|температур[а-я]*|прогноз)\s+(?:в|in)\s+"
+            r"([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё -]{1,40})",
+            text, re.IGNORECASE,
+        )
+        weather = _weather(lang, city_match.group(1).strip() if city_match else None)
         if weather:
             return weather
         if lang == "ru":
@@ -700,6 +728,14 @@ def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) 
         return _handle_code(intent, text, lang)
     if intent in {"speak_text", "voice_status"}:
         return _handle_voice(intent, text, lang)
+    if intent in {"git_status", "git_log"}:
+        return _handle_git(intent, text, lang)
+    if intent in {"remind", "timer", "list_reminders"}:
+        return _handle_reminder(intent, text, lang)
+    if intent == "repeat":
+        if _last_answer:
+            return _last_answer
+        return _both(lang, "Пока нечего повторять.", "Nothing to repeat yet.")
     return None
 
 
@@ -899,6 +935,142 @@ def _handle_code(intent: str, text: str, lang: str) -> str | None:
             lang, f"Файл «{result['path']}» исправлен.", f"File '{result['path']}' patched."
         )
     return None
+
+
+_git_tools = None
+
+
+def _get_git_tools():
+    global _git_tools
+    if _git_tools is None:
+        from .git_tools import GitTools
+
+        _git_tools = GitTools()
+    return _git_tools
+
+
+def _handle_git(intent: str, text: str, lang: str) -> str | None:
+    from .git_tools import GitToolError
+
+    tools = _get_git_tools()
+    try:
+        if intent == "git_status":
+            branch, changes = tools.status_short()
+        else:
+            match = re.search(r"(\d+)", text)
+            limit = min(int(match.group(1)), 20) if match else 5
+            return _handle_git_log(tools, limit, lang)
+    except GitToolError as error:
+        return str(error)
+    if not changes:
+        return _both(
+            lang,
+            f"Ветка: {branch}. Изменений нет — всё закоммичено.",
+            f"Branch: {branch}. Working tree is clean.",
+        )
+    shown = "\n".join(changes[:10])
+    suffix = f"\n… всего изменённых файлов: {len(changes)}" if len(changes) > 10 else ""
+    return _both(lang, f"Ветка: {branch}.\nИзменения:", f"Branch: {branch}.\nChanges:") + "\n" + shown + suffix
+
+
+def _handle_git_log(tools, limit: int, lang: str) -> str | None:
+    from .git_tools import GitToolError
+
+    try:
+        commits = tools.recent_commits(limit)
+    except GitToolError as error:
+        return str(error)
+    if not commits:
+        return _both(lang, "Коммитов пока нет.", "No commits yet.")
+    return _both(lang, "Последние коммиты:", f"Recent commits ({limit}):") + "\n" + "\n".join(commits)
+
+
+_reminders = None
+
+
+def _get_reminders():
+    global _reminders
+    if _reminders is None:
+        from .reminders import ReminderRegistry
+
+        _reminders = ReminderRegistry()
+    return _reminders
+
+
+_UNIT_SECONDS = (
+    ("минут", 60), ("час", 3600), ("секунд", 1),
+    ("minute", 60), ("hour", 3600), ("second", 1),
+)
+
+
+def _parse_delay(text: str) -> tuple[float, str] | None:
+    """Parse ``N <unit>`` and return ``(seconds, remainder after the unit)``."""
+    lowered = text.lower()
+    match = re.search(r"(\d+)\s*([а-яa-z]+)", lowered)
+    if not match:
+        return None
+    for unit, multiplier in _UNIT_SECONDS:
+        if match.group(2).startswith(unit):
+            remainder = text[match.end():].strip(" ?!.,")
+            return int(match.group(1)) * multiplier, remainder
+    return None
+
+
+def _handle_reminder(intent: str, text: str, lang: str) -> str | None:
+    from .reminders import ReminderError
+
+    registry = _get_reminders()
+    if intent == "list_reminders":
+        items = registry.list()
+        if not items:
+            return _both(
+                lang, "Активных напоминаний нет.", "No active reminders."
+            )
+        lines = [
+            f"{item['id']}. через ~{item['seconds_left']} с: {item['text']}"
+            if lang == "ru"
+            else f"{item['id']}. in ~{item['seconds_left']}s: {item['text']}"
+            for item in items
+        ]
+        return _both(lang, "Напоминания:", "Reminders:") + "\n" + "\n".join(lines)
+    parsed = _parse_delay(text)
+    if not parsed:
+        return _both(
+            lang,
+            "Не понял задержку. Скажите, например: «напомни через 5 минут позвонить маме».",
+            "I did not understand the delay. Try: 'remind me in 5 minutes to call mom'.",
+        )
+    delay, remainder = parsed
+    if intent == "timer":
+        body = remainder or _both(
+            lang, "Таймер закончил отсчёт.", "Timer finished."
+        )
+    else:
+        body = re.sub(
+            r"^(?:что\s+|чтобы\s+|to\s+|about\s+)?", "", remainder, flags=re.IGNORECASE
+        ).strip()
+        if not body:
+            return _both(lang, "Что напомнить?", "What should I remind you about?")
+
+    def on_fire(message: str, _lang: str = lang) -> None:
+        try:
+            from desktop.tts import TTS
+
+            TTS(_lang).speak(_both(_lang, f"Напоминание: {message}", f"Reminder: {message}"))
+        except Exception:  # noqa: BLE001 - reminder must never crash the app
+            pass
+
+    try:
+        reminder_id = registry.schedule(delay, body, on_fire)
+    except ReminderError as error:
+        return str(error)
+    if intent == "timer":
+        return _both(lang, f"Таймер запущен на {delay} секунд.", f"Timer started for {delay} seconds.")
+    return _both(
+        lang,
+        f"Хорошо, напомню через {delay} секунд: {body}.",
+        f"Okay, I will remind you in {delay} seconds: {body}.",
+    )
 
 
 def _handle_voice(intent: str, text: str, lang: str) -> str | None:

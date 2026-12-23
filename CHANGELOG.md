@@ -5,6 +5,12 @@ Release notes published on GitHub are extracted from the matching version sectio
 ## [Unreleased]
 
 ### Added
+- Read-only Git tools (`desktop/git_tools.py`: status/log/branch
+  allowlist), local reminders and timers (`desktop/reminders.py`,
+  spoken on fire), weather by city, a `repeat` intent, a spoken
+  greeting on mic start, and browser voice input (`SpeechRecognition`)
+  in the web UI. Intent model retrained: 1,524 examples, 57 intents,
+  held-out accuracy 0.8833.
 - Jarvis robot-voice profile (`config.json`: `voice.profile`/`auto_speak`):
   low pitch and measured pace on espeak/`say`/SAPI, British voice when
   available; desktop assistant speaks every answer, and the web UI speaks

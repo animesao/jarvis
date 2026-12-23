@@ -312,10 +312,10 @@ class SharedSkillTests(unittest.TestCase):
         self.assertTrue(skills.try_skill("what's the date", "en").startswith("Today is "))
         with patch("desktop.skills._weather", return_value="Тестовая погода") as weather:
             self.assertEqual(skills.try_skill("какая погода"), "Тестовая погода")
-            weather.assert_called_once_with("ru")
+            weather.assert_called_once_with("ru", None)
         with patch("desktop.skills._weather", return_value="Test weather") as weather:
             self.assertEqual(skills.try_skill("what is the weather", "en"), "Test weather")
-            weather.assert_called_once_with("en")
+            weather.assert_called_once_with("en", None)
 
         with patch("desktop.skills.webbrowser.open") as open_browser:
             answer = skills.try_skill("открой github")

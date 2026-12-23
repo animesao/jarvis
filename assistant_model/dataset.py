@@ -410,6 +410,37 @@ _EXTRA_PHRASES: dict[str, dict[str, list[str]]] = {
                "do you have a voice", "how do you speak",
                "tell me about your voice"],
     },
+    "git_status": {
+        "ru": ["статус репозитория", "покажи статус git", "что изменилось в проекте",
+               "статус git", "покажи изменения в проекте"],
+        "en": ["git status", "show repository status", "what changed in the project",
+               "show git status"],
+    },
+    "git_log": {
+        "ru": ["последние коммиты", "покажи историю коммитов", "последние 5 коммитов",
+               "история git", "покажи последние коммиты"],
+        "en": ["show recent commits", "last 5 commits", "git history",
+               "recent commits", "show last 5 commits"],
+    },
+    "remind": {
+        "ru": ["напомни через 5 минут позвонить маме", "напомни мне через 10 минут",
+               "напомни через 1 час купить молоко", "напомни через 30 секунд"],
+        "en": ["remind me in 5 minutes to call mom", "remind me in 10 minutes",
+               "remind me in 1 hour to buy milk"],
+    },
+    "timer": {
+        "ru": ["таймер на 5 минут", "поставь таймер на 10 минут", "таймер на 1 час"],
+        "en": ["set a timer for 5 minutes", "timer for 10 minutes",
+               "start a timer for 1 hour"],
+    },
+    "list_reminders": {
+        "ru": ["какие у меня напоминания", "покажи напоминания", "список напоминаний"],
+        "en": ["what reminders do I have", "show my reminders", "list reminders"],
+    },
+    "repeat": {
+        "ru": ["повтори", "повтори последнее", "скажи ещё раз", "повтори ответ"],
+        "en": ["repeat", "repeat that", "say that again", "repeat the answer"],
+    },
 }
 for _intent, _by_language in _EXTRA_PHRASES.items():
     for _language, _cores in _by_language.items():

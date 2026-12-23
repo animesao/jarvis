@@ -225,6 +225,40 @@ async function ask() {
   }
 }
 
+// Voice input via the browser's built-in SpeechRecognition (Chrome/Edge
+// use webkitSpeechRecognition). No weights, no server: the transcript is
+// sent through the normal chat path, so answers can be spoken back.
+const micBtn = document.getElementById('mic-btn');
+const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SpeechRecognitionCtor) {
+  micBtn.style.display = 'none';
+} else {
+  const recognition = new SpeechRecognitionCtor();
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  const stopRecording = () => micBtn.classList.remove('recording');
+  recognition.onresult = event => {
+    const transcript = event.results[0]?.[0]?.transcript?.trim();
+    if (transcript) {
+      inp.value = transcript;
+      ask();
+    }
+  };
+  recognition.onend = stopRecording;
+  recognition.onerror = stopRecording;
+  micBtn.addEventListener('click', () => {
+    if (micBtn.classList.contains('recording')) {
+      recognition.stop();
+      return;
+    }
+    recognition.lang = language === 'ru' ? 'ru-RU' : 'en-US';
+    try {
+      recognition.start();
+      micBtn.classList.add('recording');
+    } catch (_) { /* already running */ }
+  });
+}
+
 document.getElementById('chat-form').addEventListener('submit', event => {
   event.preventDefault();
   ask();

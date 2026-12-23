@@ -93,6 +93,14 @@ class JarvisAssistant:
         self._worker = threading.Thread(target=self._loop, daemon=True)
         self._worker.start()
         self.log("🎧 Прослушивание включено — скажите «Джарвис»")
+        try:
+            greeting = self.cfg.get("greeting") or (
+                "Система онлайн. Слушаю вас, сэр."
+                if self.lang == "ru" else "System online. Listening, sir."
+            )
+            self.say(greeting)
+        except Exception as error:  # noqa: BLE001 - listening must not fail on voice
+            self.log(f"⚠ приветствие недоступно: {type(error).__name__}")
         waiting = "Ожидаю слово «Джарвис»" if self.lang == "ru" else "Waiting for the wake word"
         self._notify_tray(waiting, popup=False)
 
