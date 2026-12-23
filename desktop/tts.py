@@ -1,7 +1,22 @@
-"""Озвучка: Piper (piper-tts, офлайн) → WAV → воспроизведение."""
+"""Озвучка: Piper (офлайн, предпочтительно) → системные голоса → текст.
+
+Движки выбираются по доступности, без скачивания ассетов:
+
+1. **Piper** — локальные модели ``assets/piper-voices/*.onnx`` (см.
+   ``setup_assets.py``); синтезирует WAV, который играет ``audio_io``.
+2. **espeak-ng / espeak** — системный синтезатор (Linux), ставится через
+   пакетный менеджер, весов не требует.
+3. **say** — встроенный голос macOS.
+4. **SAPI** — встроенный голос Windows через PowerShell.
+
+Если ни один движок недоступен, ``speak`` возвращает ``False`` и вызывающий
+код откатывается в текстовый режим (как и раньше). Распознавание речи —
+``desktop/stt.py`` (Vosk).
+"""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +29,8 @@ VOICES = {
     "ru": os.path.join(ASSETS, "piper-voices", "ru_RU-denis-medium.onnx"),
     "en": os.path.join(ASSETS, "piper-voices", "en_US-joe-medium.onnx"),
 }
+
+MAX_SPEAK_CHARS = 2000
 
 _cmd_cache: list | None = None
 
@@ -50,13 +67,43 @@ def _piper_command() -> list[str] | None:
     return None
 
 
+def _system_engine(lang: str) -> tuple[str, list[str]] | None:
+    """First available system voice engine, or ``None``.
+
+    Returns ``(name, argv prefix)``; the text is appended as the final
+    argument (never through a shell). Piper is checked by the caller.
+    """
+    for binary in ("espeak-ng", "espeak"):
+        path = shutil.which(binary)
+        if path:
+            argv = [path]
+            if lang in {"ru", "en"}:
+                argv += ["-v", lang]
+            return binary, argv
+    if sys.platform == "darwin" and shutil.which("say"):
+        return "say", ["say"]
+    if os.name == "nt" and shutil.which("powershell"):
+        return "sapi", [
+            "powershell", "-NoProfile", "-NonInteractive", "-Command", "-",
+        ]
+    return None
+
+
 class TTS:
     def __init__(self, lang: str = "ru"):
         self.lang = lang
         self._voice_model = None
-        self.available = _piper_command() is not None and os.path.exists(VOICES.get(lang, ""))
+        self.engine: str | None = None
+        if _piper_command() is not None and os.path.exists(VOICES.get(lang, "")):
+            self.engine = "piper"
+        else:
+            detected = _system_engine(lang)
+            if detected is not None:
+                self.engine = detected[0]
+        self.available = self.engine is not None
 
     def synthesize(self, text: str, out_path: str) -> bool:
+        """Piper synthesis to a WAV file (used by the Piper engine only)."""
         cmd = _piper_command()
         voice = VOICES.get(self.lang)
         if not cmd or not voice or not os.path.exists(voice):
@@ -86,21 +133,55 @@ class TTS:
         except Exception:  # noqa: BLE001
             return False
 
-    def speak(self, text: str) -> bool:
-        """Синтез + воспроизведение. False, если Piper не установлен (режим text)."""
-        if not text or not self.available:
+    def _speak_system(self, text: str) -> bool:
+        detected = _system_engine(self.lang)
+        if detected is None:
             return False
-        from . import audio_io
-
-        fd, path = tempfile.mkstemp(suffix=".wav", prefix="jarvis_tts_")
-        os.close(fd)
+        name, argv = detected
         try:
-            if not self.synthesize(text, path):
-                return False
-            audio_io.play_wav(path)
+            if name == "sapi":
+                script = (
+                    "Add-Type -AssemblyName System.Speech; "
+                    "$speech = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                    "$speech.Speak([Console]::In.ReadToEnd())"
+                )
+                subprocess.run(
+                    [*argv, script],
+                    input=text.encode("utf-8"),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=120,
+                    check=True,
+                )
+            else:
+                subprocess.run(
+                    [*argv, text],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=120,
+                    check=True,
+                )
             return True
-        finally:
+        except Exception:  # noqa: BLE001
+            return False
+
+    def speak(self, text: str) -> bool:
+        """Озвучить текст. False, если голос недоступен (режим text)."""
+        if not text or not self.available or len(text) > MAX_SPEAK_CHARS:
+            return False
+        if self.engine == "piper":
+            from . import audio_io
+
+            fd, path = tempfile.mkstemp(suffix=".wav", prefix="jarvis_tts_")
+            os.close(fd)
             try:
-                os.remove(path)
-            except OSError:
-                pass
+                if not self.synthesize(text, path):
+                    return False
+                audio_io.play_wav(path)
+                return True
+            finally:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        return self._speak_system(text)

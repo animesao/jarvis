@@ -394,6 +394,22 @@ _EXTRA_PHRASES: dict[str, dict[str, list[str]]] = {
         "en": ["patch file brain.py", "replace text in file config.json",
                "in file desktop/skills.py replace hello with hi"],
     },
+    "speak_text": {
+        # Payload words are deliberately neutral: the verbs are the signal,
+        # and payloads like "привет" would pull this centroid toward greeting.
+        "ru": ["расскажи вслух программа", "озвучь это", "произнеси окно",
+               "скажи вслух стол", "расскажи вслух", "озвучь машина"],
+        "en": ["speak aloud window", "say aloud table", "read aloud door",
+               "voice this", "speak aloud"],
+    },
+    "voice_status": {
+        "ru": ["какой у тебя голос", "работает ли озвучка",
+               "есть ли у тебя голос", "как ты говоришь",
+               "расскажи про свой голос"],
+        "en": ["what is your voice", "does your voice work",
+               "do you have a voice", "how do you speak",
+               "tell me about your voice"],
+    },
 }
 for _intent, _by_language in _EXTRA_PHRASES.items():
     for _language, _cores in _by_language.items():

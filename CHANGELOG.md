@@ -5,6 +5,11 @@ Release notes published on GitHub are extracted from the matching version sectio
 ## [Unreleased]
 
 ### Added
+- Voice generation fallback chain (`desktop/tts.py`): Piper (preferred)
+  → espeak-ng/espeak → macOS `say` → Windows SAPI, with `speak_text`
+  ("озвучь …") and `voice_status` intents. No asset downloads needed;
+  text mode remains the fail-closed fallback. Intent model retrained:
+  1,436 examples, 51 intents, held-out accuracy 0.885.
 - Coding-agent tools (`desktop/code_tools.py`): sandboxed file
   read/search/write/patch and allowlisted `python -m unittest` runs
   confined to the project root, wired to six new intent commands

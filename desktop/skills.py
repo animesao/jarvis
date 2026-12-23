@@ -698,6 +698,8 @@ def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) 
         return _both(lang, f"Вы: {user}. Я: {opponent}. {outcome_ru}", f"You: {user}. Me: {opponent}. {outcome_en}")
     if intent in {"run_tests", "show_file", "search_code", "list_files", "create_file", "patch_file"}:
         return _handle_code(intent, text, lang)
+    if intent in {"speak_text", "voice_status"}:
+        return _handle_voice(intent, text, lang)
     return None
 
 
@@ -897,6 +899,39 @@ def _handle_code(intent: str, text: str, lang: str) -> str | None:
             lang, f"Файл «{result['path']}» исправлен.", f"File '{result['path']}' patched."
         )
     return None
+
+
+def _handle_voice(intent: str, text: str, lang: str) -> str | None:
+    """Voice-generation handlers: speak text aloud / report the engine."""
+    from desktop.tts import TTS
+
+    if intent == "voice_status":
+        engine = TTS(lang).engine
+        if engine is None:
+            return _both(
+                lang,
+                "Голос сейчас недоступен: нет Piper-модели и нет системного "
+                "синтезатора (espeak-ng/say). Установите Piper через "
+                "setup_assets.py или системный синтезатор.",
+                "Voice is unavailable: no Piper model and no system synthesizer "
+                "(espeak-ng/say). Install Piper via setup_assets.py or a system "
+                "synthesizer.",
+            )
+        return _both(lang, f"Мой голос: {engine}.", f"My voice engine: {engine}.")
+    match = re.match(
+        r"^\s*(?:расскажи\s+вслух|озвучь|произнеси|скажи\s+вслух|"
+        r"speak\s+aloud|say\s+aloud|read\s+aloud|voice)\s+(.+)$",
+        text, re.IGNORECASE,
+    )
+    if not match or not match.group(1).strip():
+        return _both(lang, "Что озвучить?", "What should I say aloud?")
+    if TTS(lang).speak(match.group(1).strip()):
+        return _both(lang, "Говорю вслух.", "Speaking aloud.")
+    return _both(
+        lang,
+        "Не удалось озвучить: голос недоступен.",
+        "Could not speak: voice is unavailable.",
+    )
 
 
 _MONTHS_RU = [
