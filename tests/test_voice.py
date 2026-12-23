@@ -14,12 +14,21 @@ def _no_piper():
 
 
 class SystemEngineDetectionTests(unittest.TestCase):
-    def test_prefers_espeak_ng(self) -> None:
+    def test_prefers_espeak_ng_with_jarvis_profile(self) -> None:
         def fake_which(name):
             return f"/usr/bin/{name}" if name == "espeak-ng" else None
 
         with patch.object(tts_module.shutil, "which", fake_which):
             engine = _system_engine("ru")
+        self.assertEqual(
+            engine,
+            ("espeak-ng", ["/usr/bin/espeak-ng", "-v", "ru", "-p", "35", "-s", "155", "-a", "110"]),
+        )
+
+    def test_natural_profile_keeps_engine_defaults(self) -> None:
+        with patch.object(tts_module.shutil, "which",
+                          lambda name: "/usr/bin/espeak-ng" if name == "espeak-ng" else None):
+            engine = _system_engine("ru", profile="natural")
         self.assertEqual(engine, ("espeak-ng", ["/usr/bin/espeak-ng", "-v", "ru"]))
 
     def test_falls_back_to_espeak(self) -> None:
@@ -58,7 +67,16 @@ class SpeakDispatchTests(unittest.TestCase):
             voice = TTS("ru")
             self.assertTrue(voice.speak("привет мир"))
         args, _kwargs = run.call_args
-        self.assertEqual(args[0], ["/usr/bin/espeak-ng", "-v", "ru", "привет мир"])
+        self.assertEqual(
+            args[0],
+            ["/usr/bin/espeak-ng", "-v", "ru", "-p", "35", "-s", "155", "-a", "110", "привет мир"],
+        )
+
+    def test_unknown_profile_falls_back_to_jarvis(self) -> None:
+        with patch.object(tts_module, "_piper_command", _no_piper), \
+             patch.object(tts_module.shutil, "which", lambda name: None):
+            voice = TTS("ru", profile="robot-9000")
+        self.assertEqual(voice.profile, "jarvis")
 
     def test_speak_failure_returns_false(self) -> None:
         with patch.object(tts_module, "_piper_command", _no_piper), \

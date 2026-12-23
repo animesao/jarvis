@@ -5,6 +5,10 @@ Release notes published on GitHub are extracted from the matching version sectio
 ## [Unreleased]
 
 ### Added
+- Jarvis robot-voice profile (`config.json`: `voice.profile`/`auto_speak`):
+  low pitch and measured pace on espeak/`say`/SAPI, British voice when
+  available; desktop assistant speaks every answer, and the web UI speaks
+  replies via browser `speechSynthesis` behind a toggle.
 - Voice generation fallback chain (`desktop/tts.py`): Piper (preferred)
   → espeak-ng/espeak → macOS `say` → Windows SAPI, with `speak_text`
   ("озвучь …") and `voice_status` intents. No asset downloads needed;

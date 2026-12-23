@@ -19,7 +19,8 @@ const copy = {
     greetingSub: 'Введите команду или выберите навык из панели.', localTime: 'ЛОКАЛЬНОЕ ВРЕМЯ',
     channelLabel: 'ТЕКСТОВЫЙ КАНАЛ · 01', conversationTitle: 'Диалог с J.A.R.V.I.S.', sessionLocal: 'СЕАНС АКТИВЕН',
     send: 'ОТПРАВИТЬ', composeHint: 'ENTER — отправить · Выберите быстрый навык или введите сообщение',
-    networkHint: 'ПОИСК И ПОГОДА ИСПОЛЬЗУЮТ ИНТЕРНЕТ', placeholder: 'Обратитесь к Джарвису…',
+    networkHint: 'ПОИСК И ПОГОДА ИСПОЛЬЗУЮТ ИНТЕРНЕТ', voiceToggle: 'Голосовые ответы',
+    placeholder: 'Обратитесь к Джарвису…',
     assistant: 'J.A.R.V.I.S.', you: 'ВЫ', welcome: 'Слушаю вас, сэр. Чем могу помочь?',
     readyDetail: 'Локальное ядро прошло все проверки готовности генерации текста.',
     loadingDetail: 'Локальное ядро запускается. Статус обновится автоматически.',
@@ -41,7 +42,8 @@ const copy = {
     greetingSub: 'Enter a command or choose a skill from the panel.', localTime: 'LOCAL TIME',
     channelLabel: 'TEXT CHANNEL · 01', conversationTitle: 'Conversation with J.A.R.V.I.S.', sessionLocal: 'SESSION ACTIVE',
     send: 'SEND', composeHint: 'ENTER — send · Choose a quick skill or type a message',
-    networkHint: 'SEARCH AND WEATHER USE THE INTERNET', placeholder: 'Address J.A.R.V.I.S.…',
+    networkHint: 'SEARCH AND WEATHER USE THE INTERNET', voiceToggle: 'Voice replies',
+    placeholder: 'Address J.A.R.V.I.S.…',
     assistant: 'J.A.R.V.I.S.', you: 'YOU', welcome: 'I am listening, sir. How can I help?',
     readyDetail: 'The local core passed all text-generation readiness checks.',
     loadingDetail: 'The local core is starting. Status will update automatically.',
@@ -166,6 +168,27 @@ function updateClock() {
   }).format(now);
 }
 
+// Voice replies use the browser's built-in speechSynthesis (no assets,
+// no server round-trip). The "jarvis" flavour: slightly low pitch,
+// measured pace, and a British voice when the OS offers one.
+function speakReply(text) {
+  const toggle = document.getElementById('voice-toggle');
+  if (!toggle?.checked || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voices = speechSynthesis.getVoices();
+    const wanted = language === 'en'
+      ? /Daniel|George|Ryan|Google UK English|Microsoft Ryan/i
+      : /ru[-_]/i;
+    utterance.voice = voices.find(v => wanted.test(v.name) || wanted.test(v.lang)) || null;
+    utterance.lang = language === 'ru' ? 'ru-RU' : 'en-GB';
+    utterance.rate = 0.95;
+    utterance.pitch = 0.8;
+    speechSynthesis.speak(utterance);
+  } catch (_) { /* voice is a bonus; text already rendered */ }
+}
+
 async function ask() {
   if (busy) return;
   const text = inp.value.trim();
@@ -190,6 +213,7 @@ async function ask() {
     messages.push(userMessage, {role: 'assistant', content: data.reply});
     typing.remove();
     addMsg('assistant', data.reply);
+    speakReply(data.reply);
   } catch (error) {
     typing.remove();
     const fallback = language === 'ru' ? 'Ошибка связи с ассистентом' : 'Could not reach the assistant';

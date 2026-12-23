@@ -39,7 +39,7 @@ class JarvisAssistant:
         self.lang = config.get("language", "ru")
 
         self._brain = brain if brain is not None else get_brain()
-        self._tts = TTS(self.lang)
+        self._tts = TTS(self.lang, profile=self._voice_profile())
         self._rec: Recognizer | None = None
         self._mic = None
         self._audio_io = None
@@ -120,7 +120,7 @@ class JarvisAssistant:
             self.stop()
         self.lang = lang
         self.cfg["language"] = lang
-        self._tts = TTS(lang)
+        self._tts = TTS(lang, profile=self._voice_profile())
         try:
             self._brain.close_conversation(self._conversation_id)
         except BackendError as error:
@@ -134,9 +134,21 @@ class JarvisAssistant:
         if was_on:
             self.start()
 
+    def _voice_profile(self) -> str:
+        voice = self.cfg.get("voice")
+        if isinstance(voice, dict) and voice.get("profile") in {"jarvis", "natural"}:
+            return voice["profile"]
+        return "jarvis"
+
+    def _voice_auto_speak(self) -> bool:
+        voice = self.cfg.get("voice")
+        return not isinstance(voice, dict) or bool(voice.get("auto_speak", True))
+
     def say(self, text: str) -> None:
-        """Озвучка с откатом в консоль, если Piper не установлен."""
+        """Озвучка с откатом в консоль, если голос недоступен."""
         self.log(f"💬 Джарвис: {text}")
+        if not self._voice_auto_speak():
+            return
         if not self._tts.speak(text):
             pass  # текст уже в логе
 
