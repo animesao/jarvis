@@ -52,6 +52,45 @@ _SITES = {
 # Coding commands are matched before the web skill and the compound
 # planner: their verbs overlap with both ("найди", "запусти", "на").
 _CODE_COMMANDS: tuple[tuple[str, re.Pattern], ...] = (
+    ("analyze_project", re.compile(
+        r"(?:\u043f\u0440\u043e\u0430\u043d\u0430\u043b\u0438\u0437\u0438\u0440\u0443\u0439|\u0430\u043d\u0430\u043b\u0438\u0437|\u043e\u0431\u0437\u043e\u0440)\s+(?:\u044d\u0442\u043e\u0442\s+)?(?:\u043f\u0440\u043e\u0435\u043a\u0442|\u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u0439|\u043a\u043e\u0434(?:\u043e\u0432\u0443\u044e\s+\u0431\u0430\u0437\u0443)?|codebase)|"
+        r"analy[sz]e\s+(?:the\s+|this\s+)?(?:project|repo(?:sitory)?|codebase)|"
+        r"project\s+overview|codebase\s+overview",
+        re.IGNORECASE,
+    )),
+    ("core_status", re.compile(
+        r"(?:\u0441\u0442\u0430\u0442\u0443\u0441|\u043f\u0440\u043e\u0432\u0435\u0440\u044c|\u0434\u0438\u0430\u0433\u043d\u043e\u0441\u0442\u0438\u043a\w*|\u043a\u0430\u043a\s+\u0440\u0430\u0431\u043e\u0442\u0430\u0435\u0442|\u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u0435)\s+(?:\u043d\u0435\u0439\u0440\u043e)?\u044f\u0434\u0440(?:\u0430|\u043e)|"
+        r"(?:\u0441\u0442\u0430\u0442\u0443\u0441|\u043f\u0440\u043e\u0432\u0435\u0440\u044c)\s+(?:native\s+)?(?:runtime|\u0440\u0430\u043d\u0442\u0430\u0439\u043c)|"
+        r"\bcore\s+status\b|\bnative\s+(?:core|runtime)\s+status\b|"
+        r"check\s+(?:the\s+)?(?:core|native\s+runtime)",
+        re.IGNORECASE,
+    )),
+    ("model_status", re.compile(
+        r"(?:\u043a\u0430\u043a\u0430\u044f|\u043a\u0430\u043a\u043e\u0439)\s+(?:\u0443\s+\u0442\u0435\u0431\u044f\s+)?(?:\u043c\u043e\u0434\u0435\u043b\u044c|\u043d\u0435\u0439\u0440\u043e\u0441\u0435\u0442\u044c)|"
+        r"(?:\u0441\u0442\u0430\u0442\u0443\u0441|\u0438\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0438\u044f|\u0438\u043d\u0444\u043e)\s+(?:\u043e\s+)?(?:\u043c\u043e\u0434\u0435\u043b|\u043d\u0435\u0439\u0440\u043e\u0441\u0435\u0442)|"
+        r"(?:\u043f\u043e\u043a\u0430\u0436\u0438|\u043f\u043e\u043a\u0430\u0437\u0430\u0442\u044c)\s+(?:\u0441\u0442\u0430\u0442\u0443\u0441\s+)?(?:\u043c\u043e\u0434\u0435\u043b|\u043d\u0435\u0439\u0440\u043e\u0441\u0435\u0442)|"
+        r"\u043c\u043e\u0434\u0435\u043b\u044c\s+(?:\u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u0430|\u0433\u043e\u0442\u043e\u0432\u0430)|"
+        r"\bmodel\s+status\b|\bwhat(?:'s|\s+is)?\s+your\s+model\b|"
+        r"which\s+model|\bshow\s+model\s+(?:status|info)\b|"
+        r"neural\s+(?:model|network)\s+status",
+        re.IGNORECASE,
+    )),
+    ("self_check", re.compile(
+        r"(?:\u0441\u0430\u043c\u043e\u043f\u0440\u043e\u0432\u0435\u0440\u043a\w*|\u043f\u0440\u043e\u0432\u0435\u0440\u044c\s+\u0441\u0435\u0431\u044f|\u043f\u0440\u043e\u0442\u0435\u0441\u0442\u0438\u0440\u0443\u0439\s+\u0441\u0435\u0431\u044f|"
+        r"\u0434\u0438\u0430\u0433\u043d\u043e\u0441\u0442\u0438\u043a\w*\s+(?:\u0441\u0438\u0441\u0442\u0435\u043c\w*|\u043c\u043e\u0434\u0435\u043b\w*|\u043d\u0435\u0439\u0440\u043e\u0441\u0435\u0442\w*|\u0441\u0435\u0431\u044f|\u044f\u0434\u0440\u0430)|"
+        r"(?:\u043f\u0440\u043e\u0432\u0435\u0440\u044c|\u043f\u0440\u043e\u0442\u0435\u0441\u0442\u0438\u0440\u0443\u0439)\s+(?:\u0441\u0432\u043e\u044e\s+)?(?:\u043c\u043e\u0434\u0435\u043b\u044c|\u043d\u0435\u0439\u0440\u043e\u0441\u0435\u0442\u044c|\u0440\u0430\u0431\u043e\u0442\u0443\s+\u043c\u043e\u0434\u0435\u043b\u0438))|"
+        r"\bself[- ]?check\b|\brun\s+diagnostics\b|\bdiagnose\b|check\s+yourself|test\s+yourself|"
+        r"\b(?:test|check)\s+(?:the\s+)?(?:model|neural\s+network)\b|system\s+diagnostics|model\s+diagnostics",
+        re.IGNORECASE,
+    )),
+    ("launch_model", re.compile(
+        r"(?:\u0437\u0430\u043f\u0443\u0441\u0442\u0438|\u0437\u0430\u0433\u0440\u0443\u0437\u0438|\u0430\u043a\u0442\u0438\u0432\u0438\u0440\u0443\u0439|\u043f\u043e\u0434\u043d\u0438\u043c\u0438|\u0438\u043d\u0438\u0446\u0438\u0430\u043b\u0438\u0437\u0438\u0440\u0443\u0439)\s+"
+        r"(?:\u043d\u0430\s+\u043f\u043a\s+)?(?:\u0441\u0432\u043e\u044e\s+|\u0441\u043e\u0431\u0441\u0442\u0432\u0435\u043d\u043d\u0443\u044e\s+|\u043b\u043e\u043a\u0430\u043b\u044c\u043d\w*\s+)?"
+        r"(?:\u043c\u043e\u0434\u0435\u043b\u044c|\u043d\u0435\u0439\u0440\u043e\u0441\u0435\u0442\w*|\u044f\u0434\u0440\u043e|core\b|model\b)(?:\s+\u043d\u0430\s+\u043f\u043a)?|"
+        r"(?:\u0437\u0430\u043f\u0443\u0441\u0442\u0438|\u0437\u0430\u0433\u0440\u0443\u0437\u0438)\s+\u043c\u043e\u0434\u0435\u043b\u044c\s+\u043d\u0430\s+\u043f\u043a|"
+        r"\b(?:run|launch|start|load|initialize)\s+(?:your\s+own\s+|the\s+|local\s+)?(?:model|neural\s+network|core)\b",
+        re.IGNORECASE,
+    )),
     ("run_tests", re.compile(
         r"(?:запусти|проверь|прогони)\s+(?:все\s+)?тесты|"
         r"run\s+(?:the\s+)?tests|check\s+(?:the\s+)?tests",
@@ -724,7 +763,8 @@ def _handle_intent(intent: str, text: str, lang: str, tools: AgentToolRegistry) 
         else:
             outcome_ru, outcome_en = "Я победил.", "I win."
         return _both(lang, f"Вы: {user}. Я: {opponent}. {outcome_ru}", f"You: {user}. Me: {opponent}. {outcome_en}")
-    if intent in {"run_tests", "show_file", "search_code", "list_files", "create_file", "patch_file"}:
+    if intent in {"run_tests", "show_file", "search_code", "list_files", "create_file", "patch_file",
+                  "analyze_project", "model_status", "core_status", "launch_model", "self_check"}:
         return _handle_code(intent, text, lang)
     if intent in {"speak_text", "voice_status"}:
         return _handle_voice(intent, text, lang)
@@ -819,6 +859,16 @@ def _handle_code(intent: str, text: str, lang: str) -> str | None:
     from .code_tools import CodingToolError
 
     tools = _get_code_tools()
+    if intent == "analyze_project":
+        return _analyze_project(lang)
+    if intent == "model_status":
+        return _model_status(lang)
+    if intent == "core_status":
+        return _core_status(lang)
+    if intent == "launch_model":
+        return _launch_model(lang)
+    if intent == "self_check":
+        return _self_check(lang)
     if intent == "run_tests":
         match = re.search(r"(?:модуль|module)\s+([\w.]+)", text, re.IGNORECASE)
         try:
@@ -936,6 +986,250 @@ def _handle_code(intent: str, text: str, lang: str) -> str | None:
         )
     return None
 
+
+
+def _analyze_project(lang: str) -> str:
+    from .code_tools import CodeTools
+    tools = _get_code_tools()
+    root = tools.root
+    # collect basic structure
+    py_files = tools.list_files("*.py")
+    key_dirs = []
+    for name in ("ai_backends", "assistant_model", "desktop", "neural_runtime", "webapp", "tools", "tests", "docs"):
+        if (root / name).exists():
+            key_dirs.append(name)
+    # read VERSION and a bit of config
+    version = "unknown"
+    try:
+        version = (root / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    cfg = {}
+    try:
+        import json
+        cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    backend = cfg.get("backend", "?")
+    model_id = cfg.get("native_model_id", "?")
+    lang_cfg = cfg.get("language", "?")
+
+    # intent model info
+    model_info = "n/a"
+    try:
+        from assistant_model.model import load_default
+        m = load_default()
+        if m:
+            model_info = f"{len(m.intents)} intents, vocab={len(m.vocab)}, accuracy={m.metrics.get('accuracy','?')}"
+    except Exception:
+        model_info = "unavailable"
+
+    # git status
+    git_line = ""
+    try:
+        from .git_tools import GitTools
+        gt = GitTools(root)
+        branch, changes = gt.status_short()
+        git_line = f"git: branch={branch}, changes={len(changes)}"
+    except Exception:
+        git_line = "git: unavailable"
+
+    # native lib presence
+    native_built = any((root / "build").glob("**/jarvis_native*")) if (root / "build").exists() else False
+
+    if lang == "ru":
+        lines = [
+            f"?????? J.A.R.V.I.S. v{version} (????????? ?????????, ??? ???????? LLM).",
+            f"??????: backend={backend}, model_id={model_id}, language={lang_cfg}.",
+            f"??????: {', '.join(key_dirs) if key_dirs else 'n/a'}.",
+            f"Python-?????? ? ???????: {len(py_files)}.",
+            f"????????? intent-??????: {model_info}.",
+            f"???????? ???? (build): {'???????' if native_built else '?? ??????? / ?? ???????'}.",
+            f"{git_line}.",
+            "???????????: ????????? ??? ????? LLM ??????????, ???? native checkpoint/tokenizer ?? ?????? (??. docs/STATUS.md).",
+        ]
+        return "\n".join(lines)
+    lines = [
+        f"Project J.A.R.V.I.S. v{version} (local assistant, no cloud LLM).",
+        f"Config: backend={backend}, model_id={model_id}, language={lang_cfg}.",
+        f"Modules: {', '.join(key_dirs) if key_dirs else 'n/a'}.",
+        f"Python files: {len(py_files)}.",
+        f"Local intent model: {model_info}.",
+        f"Native core (build): {'built' if native_built else 'not built / not found'}.",
+        f"{git_line}.",
+        "Limitation: free-form LLM chat is unavailable until native checkpoint/tokenizer are ready (see docs/STATUS.md).",
+    ]
+    return "\n".join(lines)
+
+
+def _model_status(lang: str) -> str:
+    try:
+        from brain import get_brain
+        brain = get_brain()
+        s = brain.status
+        if lang == "ru":
+            lines = [
+                f"??????: {s.identity} (provider={s.provider}, state={s.state}).",
+                f"??????: {s.model_identity}.",
+                f"?????????? ? ????????? ??????: {'??' if s.text_generation_ready else '???'}.",
+            ]
+            if s.error_category or s.error_message:
+                lines.append(f"??????: {s.error_category}: {s.error_message}")
+            # show key capabilities
+            caps = s.capabilities or {}
+            interesting = ["text_generation", "tokenizer_integration", "official_checkpoint_validated",
+                           "token_id_forward", "greedy_generation"]
+            cap_parts = [f"{k}={'yes' if caps.get(k) else 'no'}" for k in interesting if k in caps]
+            if cap_parts:
+                lines.append("???????????: " + ", ".join(cap_parts) + ".")
+            # hint
+            if not s.text_generation_ready:
+                lines.append("?????? ?? ?????? ? ?????????: ????? ???????? checkpoint/tokenizer ? ????????? native library.")
+            return "\n".join(lines)
+        lines = [
+            f"Backend: {s.identity} (provider={s.provider}, state={s.state}).",
+            f"Model: {s.model_identity}.",
+            f"Text generation ready: {'yes' if s.text_generation_ready else 'no'}.",
+        ]
+        if s.error_category or s.error_message:
+            lines.append(f"Error: {s.error_category}: {s.error_message}")
+        caps = s.capabilities or {}
+        interesting = ["text_generation", "tokenizer_integration", "official_checkpoint_validated",
+                       "token_id_forward", "greedy_generation"]
+        cap_parts = [f"{k}={'yes' if caps.get(k) else 'no'}" for k in interesting if k in caps]
+        if cap_parts:
+            lines.append("Capabilities: " + ", ".join(cap_parts) + ".")
+        if not s.text_generation_ready:
+            lines.append("Model is not ready for generation: a valid checkpoint/tokenizer and built native library are required.")
+        return "\n".join(lines)
+    except Exception as e:
+        return (f"?? ??????? ???????? ?????? ??????: {e}" if lang == "ru"
+                else f"Could not get model status: {e}")
+
+
+def _core_status(lang: str) -> str:
+    # core = native runtime build + bridge + ABI
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    built = list((root / "build").glob("**/jarvis_native*")) if (root / "build").exists() else []
+    lib_names = [p.name for p in built if p.suffix in {".dll", ".so", ".dylib"}][:5]
+    # try importing bridge
+    bridge_ok = False
+    bridge_err = None
+    try:
+        from neural_runtime import bridge  # noqa: F401
+        bridge_ok = True
+    except Exception as e:
+        bridge_err = str(e)
+    # try brain status for runtime details
+    runtime_state = "unknown"
+    try:
+        from brain import get_brain
+        s = get_brain().status
+        runtime_state = s.state
+    except Exception as e:
+        runtime_state = f"error: {e}"
+
+    if lang == "ru":
+        lines = [
+            f"Native runtime build: {'??????' if lib_names else '?? ??????'}" + (f" ({', '.join(lib_names)})" if lib_names else "") + ".",
+            f"Python bridge (neural_runtime.bridge): {'?????????????' if bridge_ok else '?????? ???????'}" + (f" ({bridge_err})" if bridge_err else "") + ".",
+            f"????????? runtime: {runtime_state}.",
+        ]
+        if not lib_names:
+            lines.append("?????????: ???????? ???? ???????? `python -m tools.build_local` (????? CMake ? ??????????).")
+        return "\n".join(lines)
+    lines = [
+        f"Native runtime build: {'found' if lib_names else 'not found'}" + (f" ({', '.join(lib_names)})" if lib_names else "") + ".",
+        f"Python bridge (neural_runtime.bridge): {'import ok' if bridge_ok else 'import error'}" + (f" ({bridge_err})" if bridge_err else "") + ".",
+        f"Runtime state: {runtime_state}.",
+    ]
+    if not lib_names:
+        lines.append("Hint: build the core with `python -m tools.build_local` (requires CMake and a compiler).")
+    return "\n".join(lines)
+
+
+def _launch_model(lang: str) -> str:
+    """Try to initialize/load the native model. Safe: no downloads, no external runtimes."""
+    try:
+        from brain import get_brain
+        brain = get_brain()
+        # initialize runtime (library load) - safe, no model weights
+        try:
+            brain._adapter.initialize()  # explicit, local
+        except Exception:
+            pass
+        # attempt to load model (will fail-closed if checkpoint/tokenizer missing)
+        try:
+            brain.load()
+        except Exception as e:
+            # return structured status instead of crashing
+            s = brain.status
+            if lang == "ru":
+                return (
+                    f"?????? ?????? ?? ????????: {e}\n"
+                    f"?????????: {s.state}, ?????????? ? ?????????: {'??' if s.text_generation_ready else '???'}.\n"
+                    f"???????: ??? ????????? ????? ???????? checkpoint Qwen3 ? tokenizer assets (????????, ??????). "
+                    f"????/bridge ??? ???? ????? ???????? ? ??????????? ????????."
+                )
+            return (
+                f"Model launch did not complete: {e}\n"
+                f"State: {s.state}, text generation ready: {'yes' if s.text_generation_ready else 'no'}.\n"
+                f"Reason: generation requires a valid local Qwen3 checkpoint and tokenizer assets. "
+                f"The core/bridge can still be built and tested separately."
+            )
+        s = brain.status
+        if lang == "ru":
+            return f"?????? ????????????????. ?????????: {s.state}, ??????????: {'??' if s.text_generation_ready else '???'}."
+        return f"Model initialized. State: {s.state}, ready: {'yes' if s.text_generation_ready else 'no'}."
+    except Exception as e:
+        return (f"?? ??????? ????????? ??????: {e}" if lang == "ru"
+                else f"Could not launch model: {e}")
+
+
+def _self_check(lang: str) -> str:
+    """Run a safe local self-check: intent model + core status + quick unit tests signal."""
+    parts = []
+    # intent model
+    try:
+        from assistant_model.model import load_default
+        m = load_default()
+        if m:
+            pred = m.predict("??????")
+            ok = pred and pred[0] == "greeting"
+            parts.append(("intent-model", ok, f"{len(m.intents)} intents, accuracy={m.metrics.get('accuracy','?')}, sanity={'ok' if ok else 'FAIL'}"))
+        else:
+            parts.append(("intent-model", False, "not loaded"))
+    except Exception as e:
+        parts.append(("intent-model", False, str(e)))
+    # bridge
+    try:
+        from neural_runtime import bridge  # noqa: F401
+        parts.append(("native-bridge-import", True, "ok"))
+    except Exception as e:
+        parts.append(("native-bridge-import", False, str(e)))
+    # brain status
+    try:
+        from brain import get_brain
+        s = get_brain().status
+        parts.append(("brain-status", True, f"state={s.state}, text_ready={s.text_generation_ready}"))
+    except Exception as e:
+        parts.append(("brain-status", False, str(e)))
+
+    ok_all = all(ok for _, ok, _ in parts)
+    if lang == "ru":
+        head = "????????????: " + ("OK" if ok_all else "???? ????????")
+        lines = [head]
+        for name, ok, detail in parts:
+            lines.append(f"- {name}: {'OK' if ok else 'FAIL'} ? {detail}")
+        lines.append("??? ??????? ??????? ?????? ???????: '??????? ?????'.")
+        return "\n".join(lines)
+    head = "Self-check: " + ("OK" if ok_all else "issues found")
+    lines = [head]
+    for name, ok, detail in parts:
+        lines.append(f"- {name}: {'OK' if ok else 'FAIL'} ? {detail}")
+    lines.append("For full test run say: 'run tests'.")
+    return "\n".join(lines)
 
 _git_tools = None
 
