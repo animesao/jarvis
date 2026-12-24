@@ -1039,14 +1039,14 @@ def _analyze_project(lang: str) -> str:
 
     if lang == "ru":
         lines = [
-            f"?????? J.A.R.V.I.S. v{version} (????????? ?????????, ??? ???????? LLM).",
-            f"??????: backend={backend}, model_id={model_id}, language={lang_cfg}.",
-            f"??????: {', '.join(key_dirs) if key_dirs else 'n/a'}.",
-            f"Python-?????? ? ???????: {len(py_files)}.",
-            f"????????? intent-??????: {model_info}.",
-            f"???????? ???? (build): {'???????' if native_built else '?? ??????? / ?? ???????'}.",
+            f"Проект J.A.R.V.I.S. v{version} (локальный ассистент, без облачного LLM).",
+            f"Конфиг: backend={backend}, model_id={model_id}, language={lang_cfg}.",
+            f"Модули: {', '.join(key_dirs) if key_dirs else 'n/a'}.",
+            f"Python-файлов в проекте: {len(py_files)}.",
+            f"Локальная intent-модель: {model_info}.",
+            f"Нативное ядро (build): {'собрано' if native_built else 'не собрано / не найдено'}.",
             f"{git_line}.",
-            "???????????: ????????? ??? ????? LLM ??????????, ???? native checkpoint/tokenizer ?? ?????? (??. docs/STATUS.md).",
+            "Ограничение: свободный LLM-чат недоступен, пока не готовы native checkpoint/tokenizer (см. docs/STATUS.md).",
         ]
         return "\n".join(lines)
     lines = [
@@ -1069,22 +1069,22 @@ def _model_status(lang: str) -> str:
         s = brain.status
         if lang == "ru":
             lines = [
-                f"??????: {s.identity} (provider={s.provider}, state={s.state}).",
-                f"??????: {s.model_identity}.",
-                f"?????????? ? ????????? ??????: {'??' if s.text_generation_ready else '???'}.",
+                f"Бэкенд: {s.identity} (provider={s.provider}, state={s.state}).",
+                f"Модель: {s.model_identity}.",
+                f"Генерация текста готова: {'да' if s.text_generation_ready else 'нет'}.",
             ]
             if s.error_category or s.error_message:
-                lines.append(f"??????: {s.error_category}: {s.error_message}")
+                lines.append(f"Ошибка: {s.error_category}: {s.error_message}")
             # show key capabilities
             caps = s.capabilities or {}
             interesting = ["text_generation", "tokenizer_integration", "official_checkpoint_validated",
                            "token_id_forward", "greedy_generation"]
             cap_parts = [f"{k}={'yes' if caps.get(k) else 'no'}" for k in interesting if k in caps]
             if cap_parts:
-                lines.append("???????????: " + ", ".join(cap_parts) + ".")
+                lines.append("Возможности: " + ", ".join(cap_parts) + ".")
             # hint
             if not s.text_generation_ready:
-                lines.append("?????? ?? ?????? ? ?????????: ????? ???????? checkpoint/tokenizer ? ????????? native library.")
+                lines.append("Модель не готова к генерации: нужны корректные checkpoint/tokenizer и собранная native library.")
             return "\n".join(lines)
         lines = [
             f"Backend: {s.identity} (provider={s.provider}, state={s.state}).",
@@ -1103,7 +1103,7 @@ def _model_status(lang: str) -> str:
             lines.append("Model is not ready for generation: a valid checkpoint/tokenizer and built native library are required.")
         return "\n".join(lines)
     except Exception as e:
-        return (f"?? ??????? ???????? ?????? ??????: {e}" if lang == "ru"
+        return (f"Не удалось получить статус модели: {e}" if lang == "ru"
                 else f"Could not get model status: {e}")
 
 
@@ -1132,12 +1132,12 @@ def _core_status(lang: str) -> str:
 
     if lang == "ru":
         lines = [
-            f"Native runtime build: {'??????' if lib_names else '?? ??????'}" + (f" ({', '.join(lib_names)})" if lib_names else "") + ".",
-            f"Python bridge (neural_runtime.bridge): {'?????????????' if bridge_ok else '?????? ???????'}" + (f" ({bridge_err})" if bridge_err else "") + ".",
-            f"????????? runtime: {runtime_state}.",
+            f"Сборка native runtime: {'найдена' if lib_names else 'не найдена'}" + (f" ({', '.join(lib_names)})" if lib_names else "") + ".",
+            f"Python bridge (neural_runtime.bridge): {'импорт ок' if bridge_ok else 'ошибка импорта'}" + (f" ({bridge_err})" if bridge_err else "") + ".",
+            f"Состояние runtime: {runtime_state}.",
         ]
         if not lib_names:
-            lines.append("?????????: ???????? ???? ???????? `python -m tools.build_local` (????? CMake ? ??????????).")
+            lines.append("Подсказка: соберите ядро через `python -m tools.build_local` (нужны CMake и компилятор).")
         return "\n".join(lines)
     lines = [
         f"Native runtime build: {'found' if lib_names else 'not found'}" + (f" ({', '.join(lib_names)})" if lib_names else "") + ".",
@@ -1167,10 +1167,10 @@ def _launch_model(lang: str) -> str:
             s = brain.status
             if lang == "ru":
                 return (
-                    f"?????? ?????? ?? ????????: {e}\n"
-                    f"?????????: {s.state}, ?????????? ? ?????????: {'??' if s.text_generation_ready else '???'}.\n"
-                    f"???????: ??? ????????? ????? ???????? checkpoint Qwen3 ? tokenizer assets (????????, ??????). "
-                    f"????/bridge ??? ???? ????? ???????? ? ??????????? ????????."
+                    f"Запуск модели не завершён: {e}\n"
+                    f"Состояние: {s.state}, генерация текста: {'да' if s.text_generation_ready else 'нет'}.\n"
+                    f"Причина: для генерации нужны корректные локальные checkpoint Qwen3 и tokenizer assets (веса, токенизатор). "
+                    f"Ядро/bridge при этом можно собрать и протестировать отдельно."
                 )
             return (
                 f"Model launch did not complete: {e}\n"
@@ -1180,10 +1180,10 @@ def _launch_model(lang: str) -> str:
             )
         s = brain.status
         if lang == "ru":
-            return f"?????? ????????????????. ?????????: {s.state}, ??????????: {'??' if s.text_generation_ready else '???'}."
+            return f"Модель инициализирована. Состояние: {s.state}, генерация: {'да' if s.text_generation_ready else 'нет'}."
         return f"Model initialized. State: {s.state}, ready: {'yes' if s.text_generation_ready else 'no'}."
     except Exception as e:
-        return (f"?? ??????? ????????? ??????: {e}" if lang == "ru"
+        return (f"Не удалось запустить модель: {e}" if lang == "ru"
                 else f"Could not launch model: {e}")
 
 
@@ -1195,7 +1195,7 @@ def _self_check(lang: str) -> str:
         from assistant_model.model import load_default
         m = load_default()
         if m:
-            pred = m.predict("??????")
+            pred = m.predict("привет")
             ok = pred and pred[0] == "greeting"
             parts.append(("intent-model", ok, f"{len(m.intents)} intents, accuracy={m.metrics.get('accuracy','?')}, sanity={'ok' if ok else 'FAIL'}"))
         else:
@@ -1218,16 +1218,16 @@ def _self_check(lang: str) -> str:
 
     ok_all = all(ok for _, ok, _ in parts)
     if lang == "ru":
-        head = "????????????: " + ("OK" if ok_all else "???? ????????")
+        head = "Самопроверка: " + ("OK" if ok_all else "найдены проблемы")
         lines = [head]
         for name, ok, detail in parts:
-            lines.append(f"- {name}: {'OK' if ok else 'FAIL'} ? {detail}")
-        lines.append("??? ??????? ??????? ?????? ???????: '??????? ?????'.")
+            lines.append(f"- {name}: {'OK' if ok else 'FAIL'} — {detail}")
+        lines.append("Для полного прогона тестов скажите: 'запусти тесты'.")
         return "\n".join(lines)
     head = "Self-check: " + ("OK" if ok_all else "issues found")
     lines = [head]
     for name, ok, detail in parts:
-        lines.append(f"- {name}: {'OK' if ok else 'FAIL'} ? {detail}")
+        lines.append(f"- {name}: {'OK' if ok else 'FAIL'} - {detail}")
     lines.append("For full test run say: 'run tests'.")
     return "\n".join(lines)
 

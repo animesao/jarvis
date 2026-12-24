@@ -387,6 +387,7 @@ def _bundled_library_path() -> Path | None:
         search_directories.append(
             package_directory.parent / "build" / "native-runtime-package"
         )
+        search_directories.append(package_directory.parent / "build" / "native")
     for directory in search_directories:
         for name in names:
             candidate = directory / name
